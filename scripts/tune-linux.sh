@@ -177,7 +177,8 @@ ensure_state_dir() {
       echo "Error: refusing to create state directory under symlink parent '$parent_dir'" >&2
       exit 1
     fi
-    ( umask 077 && mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR" )
+    # shellcheck disable=SC2174
+    ( umask 077 && mkdir -p -m 700 "$STATE_DIR" )
     verify_safe_state_dir
   fi
 }
