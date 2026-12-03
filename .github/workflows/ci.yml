@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - '**'
+    tags:
+      - 'v*'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain with clippy
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Install libclang for libbzip3-sys bindgen
+        run: sudo apt-get update && sudo apt-get install -y libclang-dev
+
+      - name: Clippy lint all targets
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Run unit and integration tests (debug)
+        run: cargo test --locked
+
+      - name: Run unit and integration tests (release)
+        run: cargo test --locked --release
+
+      - name: Validate Linux tuning script
+        run: |
+          bash -n scripts/tune-linux.sh
+          shellcheck scripts/tune-linux.sh
+
+  macos-check:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain with clippy
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Ensure libclang is available for libbzip3-sys bindgen
+        run: |
+          if [ -f "$(xcode-select -p)/usr/lib/libclang.dylib" ]; then
+            echo "LIBCLANG_PATH=$(xcode-select -p)/usr/lib" >> "$GITHUB_ENV"
+          else
+            brew install llvm
+            echo "LIBCLANG_PATH=$(brew --prefix llvm)/lib" >> "$GITHUB_ENV"
+          fi
+
+      - name: Clippy lint and run tests on macOS
+        run: cargo clippy --locked --all-targets -- -D warnings && cargo test --locked
+
+  windows-check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain with clippy
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Ensure libclang is available for libbzip3-sys bindgen
+        shell: bash
+        run: |
+          if [ ! -f "C:/Program Files/LLVM/bin/libclang.dll" ]; then
+            choco install -y llvm
+          fi
+          echo "LIBCLANG_PATH=C:\\Program Files\\LLVM\\bin" >> "$GITHUB_ENV"
+
+      - name: Check Windows targets compile cleanly
+        run: cargo check --locked --all-targets
+
+      - name: Clippy lint all Windows targets
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Validate Windows tuning script parser syntax
+        shell: powershell
+        run: |
+          $tokens = $null
+          $errors = $null
+          $resolved = (Resolve-Path "scripts/tune-windows.ps1").Path
+          [void][System.Management.Automation.Language.Parser]::ParseFile($resolved, [ref]$tokens, [ref]$errors)
+          if ($errors -and $errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.ToString() }
+            exit 1
+          }

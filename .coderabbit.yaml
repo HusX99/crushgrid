@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+
+language: "en-US"
+tone_instructions: "Be direct, technical, and evidence-based. Cite exact line numbers and concrete failure scenarios rather than stylistic nitpicks."
+early_access: false
+enable_free_tier: true
+
+reviews:
+  profile: "assertive"
+  high_level_summary: true
+  review_status: true
+  collapse_walkthrough: false
+  poem: false
+  slop_detection:
+    enabled: true
+  path_filters:
+    - "!target/**"
+    - "!**/target/**"
+    - "!**/*.sqz"
+  path_instructions:
+    - path: "src/**/*.rs"
+      instructions: "Audit Rust 2024 memory/thread safety, integer overflow/truncation in slab/codec/container framing, path traversal resistance during archive unpack, AEAD nonce/key handling in cluster protocol, bounded memory enforcement, and zero unwrap/expect panics on untrusted network or archive input."
+    - path: "scripts/**/*.{sh,ps1}"
+      instructions: "Verify POSIX/bash quoting, strict error handling (set -euo pipefail), safe temp/config path handling, and idempotent tuning behavior."
+    - path: ".github/workflows/**/*.yml"
+      instructions: "Verify Rust clippy -D warnings, cargo test checks, shellcheck validation, release matrix correctness, least-privilege workflow permissions, and zero Python dependencies."
+  tools:
+    clippy:
+      enabled: true
+    actionlint:
+      enabled: true
+    gitleaks:
+      enabled: true
+    shellcheck:
+      enabled: true
+    ruff:
+      enabled: false
+    pylint:
+      enabled: false
+    flake8:
+      enabled: false

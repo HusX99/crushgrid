@@ -19,6 +19,11 @@ pub const FLAG_WIRE_LZ4: u8 = 0x04;
 pub const FLAG_ALLOW_RESP_LZ4: u8 = 0x08;
 pub const FLAG_WIRE_ZSTD1: u8 = 0x10;
 pub const FLAG_ALLOW_RESP_ZSTD1: u8 = 0x20;
+/// Set on `MsgType::Error` frames when the worker permanently cannot admit the job (e.g. hard memory/frame limit).
+pub const FLAG_ADMISSION_ERR: u8 = 0x40;
+/// Set on `MsgType::Error` frames when the worker's memory budget is temporarily contended;
+/// the worker remains eligible for retry with bounded backoff.
+pub const FLAG_RETRY_BUSY: u8 = 0x80;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WireCodec {
@@ -179,7 +184,29 @@ pub struct StreamCipher {
     rx_dir: u8,
     tx_seq: u64,
     rx_seq: u64,
-    tx_wire_buf: Vec<u8>,
+}
+
+/// Optional post-I/O deadline hook invoked at wire frame boundaries right after socket reads/writes
+/// complete (before post-I/O CPU decryption/checksum work), keeping `Read`/`Write` contracts intact.
+pub(crate) trait IoDeadlineCheck {
+    fn verify_io_deadline(&self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl IoDeadlineCheck for TcpStream {}
+impl<T> IoDeadlineCheck for std::io::Cursor<T> {}
+impl IoDeadlineCheck for &[u8] {}
+impl IoDeadlineCheck for Vec<u8> {}
+impl<T: IoDeadlineCheck + ?Sized> IoDeadlineCheck for &mut T {
+    fn verify_io_deadline(&self) -> std::io::Result<()> {
+        (**self).verify_io_deadline()
+    }
+}
+impl<R: IoDeadlineCheck> IoDeadlineCheck for std::io::BufReader<R> {
+    fn verify_io_deadline(&self) -> std::io::Result<()> {
+        self.get_ref().verify_io_deadline()
+    }
 }
 
 impl StreamCipher {
@@ -195,7 +222,6 @@ impl StreamCipher {
             rx_dir: if is_client { 0x02 } else { 0x01 },
             tx_seq: 1,
             rx_seq: 1,
-            tx_wire_buf: Vec::new(),
         }
     }
 
@@ -214,108 +240,151 @@ impl StreamCipher {
         self.cipher.is_some()
     }
 
-    /// Write a frame in ONE single coalesced `write_all` syscall (`[32B hdr | payload | 16B tag]`).
-    /// Eliminates tiny 32B/16B TCP packets under `TCP_NODELAY`, maximizing MSS packing & Wi-Fi A-MPDU / Jumbo bursts!
+    fn write_all_vectored<W: Write>(
+        writer: &mut W,
+        mut bufs: &mut [std::io::IoSlice<'_>],
+    ) -> std::io::Result<()> {
+        std::io::IoSlice::advance_slices(&mut bufs, 0);
+        while !bufs.is_empty() {
+            let n = match writer.write_vectored(bufs) {
+                Ok(n) => n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            };
+            if n == 0 {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::WriteZero,
+                    "failed to write whole vectored frame",
+                ));
+            }
+            std::io::IoSlice::advance_slices(&mut bufs, n);
+        }
+        Ok(())
+    }
+
+    /// Write a frame in ONE gather-write (`write_vectored`) without copying `payload` into a second buffer.
+    /// Eliminates tiny 32B/16B TCP packets under `TCP_NODELAY` while keeping peak TX memory strictly bounded.
     pub fn write_frame<W: Write>(
         &mut self,
         writer: &mut W,
         mut header: FrameHeader,
         payload: &mut [u8],
     ) -> Result<()> {
-        header.payload_len = payload.len() as u32;
-        if header.xxh3 == 0 && !payload.is_empty() {
-            header.xxh3 = xxh3_64(payload);
+        header.payload_len = u32::try_from(payload.len()).context("frame payload exceeds 4 GiB")?;
+        if self.cipher.is_some() || payload.is_empty() {
+            // AEAD covers header + payload with a 128-bit GCM tag; keep clear header checksum zero to avoid leaking plaintext hashes.
+            header.xxh3 = 0;
+        } else if header.xxh3 == 0 {
+            header.xxh3 = compute_auth_only_xxh3(payload);
         }
 
         if let Some(ref cipher) = self.cipher {
             header.flags |= FLAG_AEAD;
             let hdr_bytes = header.encode();
             let nonce_bytes = Self::make_nonce(self.tx_dir, self.stream_id, self.tx_seq);
-            self.tx_seq += 1;
+            self.tx_seq = self.tx_seq.checked_add(1).context("AEAD tx nonce exhausted")?;
             let nonce = Nonce::from_slice(&nonce_bytes);
             let tag = cipher
                 .encrypt_in_place_detached(nonce, &hdr_bytes, payload)
                 .map_err(|_| anyhow::anyhow!("AEAD encrypt failed"))?;
 
-            let total = HEADER_LEN + payload.len() + AEAD_TAG_LEN;
-            self.tx_wire_buf.clear();
-            if self.tx_wire_buf.capacity() < total {
-                self.tx_wire_buf.reserve(total - self.tx_wire_buf.capacity());
-            }
-            self.tx_wire_buf.extend_from_slice(&hdr_bytes);
-            self.tx_wire_buf.extend_from_slice(payload);
-            self.tx_wire_buf.extend_from_slice(tag.as_slice());
-            writer.write_all(&self.tx_wire_buf)?;
+            let mut slices = [
+                std::io::IoSlice::new(&hdr_bytes),
+                std::io::IoSlice::new(payload),
+                std::io::IoSlice::new(tag.as_slice()),
+            ];
+            Self::write_all_vectored(writer, &mut slices)?;
         } else {
             let hdr_bytes = header.encode();
-            let total = HEADER_LEN + payload.len();
-            self.tx_wire_buf.clear();
-            if self.tx_wire_buf.capacity() < total {
-                self.tx_wire_buf.reserve(total - self.tx_wire_buf.capacity());
-            }
-            self.tx_wire_buf.extend_from_slice(&hdr_bytes);
-            self.tx_wire_buf.extend_from_slice(payload);
-            writer.write_all(&self.tx_wire_buf)?;
+            let mut slices = [
+                std::io::IoSlice::new(&hdr_bytes),
+                std::io::IoSlice::new(payload),
+            ];
+            Self::write_all_vectored(writer, &mut slices)?;
         }
         Ok(())
     }
 
-    /// Write an immutable slice in ONE coalesced `write_all` syscall (encrypting in-place inside `tx_wire_buf` if AEAD!).
+    /// Write an immutable slice in ONE coalesced write syscall (encrypting in `tx_wire_buf` if AEAD, or zero-copy vectored if auth-only).
     pub fn write_frame_slice<W: Write>(
         &mut self,
         writer: &mut W,
         mut header: FrameHeader,
         payload: &[u8],
     ) -> Result<()> {
-        header.payload_len = payload.len() as u32;
-        if header.xxh3 == 0 && !payload.is_empty() {
-            header.xxh3 = xxh3_64(payload);
+        header.payload_len = u32::try_from(payload.len()).context("frame payload exceeds 4 GiB")?;
+        if self.cipher.is_some() || payload.is_empty() {
+            header.xxh3 = 0;
+        } else if header.xxh3 == 0 {
+            header.xxh3 = compute_auth_only_xxh3(payload);
         }
 
         if let Some(ref cipher) = self.cipher {
             header.flags |= FLAG_AEAD;
             let hdr_bytes = header.encode();
             let nonce_bytes = Self::make_nonce(self.tx_dir, self.stream_id, self.tx_seq);
-            self.tx_seq += 1;
+            self.tx_seq = self.tx_seq.checked_add(1).context("AEAD tx nonce exhausted")?;
             let nonce = Nonce::from_slice(&nonce_bytes);
 
             let total = HEADER_LEN + payload.len() + AEAD_TAG_LEN;
-            self.tx_wire_buf.clear();
-            if self.tx_wire_buf.capacity() < total {
-                self.tx_wire_buf.reserve(total - self.tx_wire_buf.capacity());
-            }
-            self.tx_wire_buf.extend_from_slice(&hdr_bytes);
-            self.tx_wire_buf.extend_from_slice(payload);
+            let mut wire_buf = Vec::with_capacity(total);
+            wire_buf.extend_from_slice(&hdr_bytes);
+            wire_buf.extend_from_slice(payload);
             let tag = cipher
-                .encrypt_in_place_detached(nonce, &hdr_bytes, &mut self.tx_wire_buf[HEADER_LEN..])
+                .encrypt_in_place_detached(nonce, &hdr_bytes, &mut wire_buf[HEADER_LEN..])
                 .map_err(|_| anyhow::anyhow!("AEAD encrypt failed"))?;
-            self.tx_wire_buf.extend_from_slice(tag.as_slice());
-            writer.write_all(&self.tx_wire_buf)?;
+            wire_buf.extend_from_slice(tag.as_slice());
+            writer.write_all(&wire_buf)?;
         } else {
             let hdr_bytes = header.encode();
-            let total = HEADER_LEN + payload.len();
-            self.tx_wire_buf.clear();
-            if self.tx_wire_buf.capacity() < total {
-                self.tx_wire_buf.reserve(total - self.tx_wire_buf.capacity());
-            }
-            self.tx_wire_buf.extend_from_slice(&hdr_bytes);
-            self.tx_wire_buf.extend_from_slice(payload);
-            writer.write_all(&self.tx_wire_buf)?;
+            let mut slices = [
+                std::io::IoSlice::new(&hdr_bytes),
+                std::io::IoSlice::new(payload),
+            ];
+            Self::write_all_vectored(writer, &mut slices)?;
         }
         Ok(())
     }
 
-    /// Read a frame into a reusable buffer (avoids reallocating Vec on every chunk).
-    /// Enforces `max_frame_bytes` BEFORE allocation to block OOM DoS.
-    pub fn read_frame_into<R: Read>(
-        &mut self,
-        reader: &mut R,
-        buf: &mut Vec<u8>,
-        max_frame_bytes: usize,
-    ) -> Result<FrameHeader> {
+    /// Read and decode only the 32-byte frame header so callers can inspect `payload_len`/`orig_len`
+    /// and enforce memory budgets BEFORE allocating/resizing the payload buffer.
+    pub fn read_frame_header<R: Read>(&self, reader: &mut R) -> Result<([u8; HEADER_LEN], FrameHeader)> {
         let mut hdr_bytes = [0u8; HEADER_LEN];
         reader.read_exact(&mut hdr_bytes)?;
         let header = FrameHeader::decode(&hdr_bytes)?;
+        Ok((hdr_bytes, header))
+    }
+
+    /// Wait without deadline for the first header byte (allowing idle authenticated connections to
+    /// stay open), then bound completion of the remaining 31 header bytes with `header_timeout`.
+    pub(crate) fn read_frame_header_idle_then_deadline(
+        &self,
+        reader: &mut std::io::BufReader<TcpStream>,
+        header_timeout: Duration,
+        timeout_msg: &'static str,
+    ) -> Result<([u8; HEADER_LEN], FrameHeader)> {
+        let mut hdr_bytes = [0u8; HEADER_LEN];
+        if reader.buffer().is_empty() {
+            let _ = reader.get_ref().set_read_timeout(None);
+        }
+        reader.read_exact(&mut hdr_bytes[..1])?;
+        let deadline = io_now() + header_timeout;
+        let mut d_rx = DeadlineBufReader::new(reader, deadline, timeout_msg);
+        d_rx.read_exact(&mut hdr_bytes[1..])?;
+        d_rx.verify_not_expired()?;
+        let header = FrameHeader::decode(&hdr_bytes)?;
+        Ok((hdr_bytes, header))
+    }
+
+    /// Complete reading, authenticating, and checksumming a frame whose header was read by `read_frame_header`.
+    pub fn read_frame_body_into<R: Read + IoDeadlineCheck>(
+        &mut self,
+        reader: &mut R,
+        hdr_bytes: &[u8; HEADER_LEN],
+        header: &FrameHeader,
+        buf: &mut Vec<u8>,
+        max_frame_bytes: usize,
+    ) -> Result<()> {
         let payload_len = header.payload_len as usize;
         if payload_len > max_frame_bytes {
             bail!(
@@ -336,18 +405,39 @@ impl StreamCipher {
             }
             let mut tag_bytes = [0u8; AEAD_TAG_LEN];
             reader.read_exact(&mut tag_bytes)?;
+            reader.verify_io_deadline()?;
             let nonce_bytes = Self::make_nonce(self.rx_dir, self.stream_id, self.rx_seq);
-            self.rx_seq += 1;
+            self.rx_seq = self.rx_seq.checked_add(1).context("AEAD rx nonce exhausted")?;
             let nonce = Nonce::from_slice(&nonce_bytes);
             let tag = Tag::from_slice(&tag_bytes);
             cipher
-                .decrypt_in_place_detached(nonce, &hdr_bytes, buf, tag)
+                .decrypt_in_place_detached(nonce, hdr_bytes, buf, tag)
                 .map_err(|_| anyhow::anyhow!("AEAD authentication/decryption failed (tampered or wrong key)"))?;
         } else if (header.flags & FLAG_AEAD) != 0 {
             bail!("unexpected AEAD flag on auth-only session");
+        } else {
+            reader.verify_io_deadline()?;
         }
 
-        if payload_len > 0 && header.xxh3 != 0 {
+        if self.cipher.is_none() {
+            if payload_len > 0 {
+                if header.xxh3 == 0 {
+                    bail!(
+                        "missing frame checksum (xxh3 == 0) on non-empty auth-only frame (chunk {})",
+                        header.chunk_id
+                    );
+                }
+                let actual = compute_auth_only_xxh3(buf);
+                if actual != header.xxh3 {
+                    bail!(
+                        "frame checksum mismatch on chunk {}: expected {:016x}, got {:016x}",
+                        header.chunk_id,
+                        header.xxh3,
+                        actual
+                    );
+                }
+            }
+        } else if payload_len > 0 && header.xxh3 != 0 {
             let actual = xxh3_64(buf);
             if actual != header.xxh3 {
                 bail!(
@@ -358,7 +448,36 @@ impl StreamCipher {
                 );
             }
         }
+        Ok(())
+    }
+
+    /// Read a frame into a reusable buffer (avoids reallocating Vec on every chunk).
+    /// Enforces `max_frame_bytes` BEFORE allocation to block OOM DoS.
+    pub fn read_frame_into<R: Read + IoDeadlineCheck>(
+        &mut self,
+        reader: &mut R,
+        buf: &mut Vec<u8>,
+        max_frame_bytes: usize,
+    ) -> Result<FrameHeader> {
+        let (hdr_bytes, header) = self.read_frame_header(reader)?;
+        self.read_frame_body_into(reader, &hdr_bytes, &header, buf, max_frame_bytes)?;
         Ok(header)
+    }
+}
+
+/// Map a 64-bit XXH3 digest onto non-zero wire form (`0 -> 1`) for non-empty `AuthOnly` payloads
+/// so `header.xxh3 == 0` can never bypass frame integrity verification.
+#[inline]
+pub fn normalize_auth_only_xxh3(h: u64) -> u64 {
+    if h == 0 { 1 } else { h }
+}
+
+#[inline]
+pub fn compute_auth_only_xxh3(payload: &[u8]) -> u64 {
+    if payload.is_empty() {
+        0
+    } else {
+        normalize_auth_only_xxh3(xxh3_64(payload))
     }
 }
 
@@ -484,6 +603,352 @@ pub fn tune_tcp_listener(socket: &Socket) -> Result<()> {
     Ok(())
 }
 
+pub(crate) struct DeadlineTcp<'a> {
+    stream: &'a mut TcpStream,
+    deadline: std::time::Instant,
+    timeout_msg: &'static str,
+}
+
+impl<'a> DeadlineTcp<'a> {
+    pub(crate) fn new(
+        stream: &'a mut TcpStream,
+        deadline: std::time::Instant,
+        timeout_msg: &'static str,
+    ) -> Self {
+        Self {
+            stream,
+            deadline,
+            timeout_msg,
+        }
+    }
+
+    pub(crate) fn check_and_arm(&self) -> std::io::Result<()> {
+        self.check_and_arm_read()?;
+        self.check_and_arm_write()
+    }
+
+    fn check_and_arm_read(&self) -> std::io::Result<()> {
+        let rem = self.deadline.saturating_duration_since(std::time::Instant::now());
+        if rem.is_zero() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                self.timeout_msg,
+            ));
+        }
+        self.stream.set_read_timeout(Some(rem))?;
+        Ok(())
+    }
+
+    fn check_and_arm_write(&self) -> std::io::Result<()> {
+        let rem = self.deadline.saturating_duration_since(std::time::Instant::now());
+        if rem.is_zero() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                self.timeout_msg,
+            ));
+        }
+        self.stream.set_write_timeout(Some(rem))?;
+        Ok(())
+    }
+
+    pub(crate) fn verify_not_expired(&self) -> std::io::Result<()> {
+        if io_now() > self.deadline {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                self.timeout_msg,
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl IoDeadlineCheck for DeadlineTcp<'_> {
+    fn verify_io_deadline(&self) -> std::io::Result<()> {
+        self.verify_not_expired()
+    }
+}
+
+impl Read for DeadlineTcp<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.check_and_arm_read()?;
+        let n = match self.stream.read(buf) {
+            Ok(n) => n,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                ) =>
+            {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    self.timeout_msg,
+                ));
+            }
+            Err(e) => return Err(e),
+        };
+        Ok(n)
+    }
+}
+
+impl Write for DeadlineTcp<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.check_and_arm_write()?;
+        let n = match self.stream.write(buf) {
+            Ok(n) => n,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                ) =>
+            {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    self.timeout_msg,
+                ));
+            }
+            Err(e) => return Err(e),
+        };
+        Ok(n)
+    }
+
+    fn write_vectored(&mut self, bufs: &[std::io::IoSlice<'_>]) -> std::io::Result<usize> {
+        self.check_and_arm_write()?;
+        let n = match self.stream.write_vectored(bufs) {
+            Ok(n) => n,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                ) =>
+            {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    self.timeout_msg,
+                ));
+            }
+            Err(e) => return Err(e),
+        };
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.check_and_arm_write()?;
+        self.stream.flush()?;
+        self.verify_not_expired()
+    }
+}
+
+pub(crate) struct OwnedDeadlineTcp {
+    stream: TcpStream,
+    deadline: std::time::Instant,
+    timeout_msg: &'static str,
+}
+
+impl OwnedDeadlineTcp {
+    pub(crate) fn new(
+        stream: TcpStream,
+        deadline: std::time::Instant,
+        timeout_msg: &'static str,
+    ) -> Self {
+        Self {
+            stream,
+            deadline,
+            timeout_msg,
+        }
+    }
+
+    pub(crate) fn get_ref(&self) -> &TcpStream {
+        &self.stream
+    }
+
+    fn check_and_arm_read(&self) -> std::io::Result<()> {
+        let rem = self.deadline.saturating_duration_since(std::time::Instant::now());
+        if rem.is_zero() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                self.timeout_msg,
+            ));
+        }
+        self.stream.set_read_timeout(Some(rem))?;
+        Ok(())
+    }
+
+    pub(crate) fn verify_not_expired(&self) -> std::io::Result<()> {
+        if io_now() > self.deadline {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                self.timeout_msg,
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl IoDeadlineCheck for OwnedDeadlineTcp {
+    fn verify_io_deadline(&self) -> std::io::Result<()> {
+        self.verify_not_expired()
+    }
+}
+
+impl Read for OwnedDeadlineTcp {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.check_and_arm_read()?;
+        let n = match self.stream.read(buf) {
+            Ok(n) => n,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                ) =>
+            {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    self.timeout_msg,
+                ));
+            }
+            Err(e) => return Err(e),
+        };
+        Ok(n)
+    }
+}
+
+#[cfg(test)]
+std::thread_local! {
+    static TEST_IO_CLOCK_OFFSET_MS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn advance_test_io_clock_ms(delta_ms: u64) {
+    TEST_IO_CLOCK_OFFSET_MS.with(|c| c.set(c.get().saturating_add(delta_ms)));
+}
+
+#[cfg(test)]
+pub(crate) fn reset_test_io_clock() {
+    TEST_IO_CLOCK_OFFSET_MS.with(|c| c.set(0));
+}
+
+#[inline]
+pub(crate) fn io_now() -> std::time::Instant {
+    #[cfg(test)]
+    {
+        std::time::Instant::now()
+            + std::time::Duration::from_millis(TEST_IO_CLOCK_OFFSET_MS.with(|c| c.get()))
+    }
+    #[cfg(not(test))]
+    {
+        std::time::Instant::now()
+    }
+}
+
+/// Buffered reader wrapper that enforces a single absolute wall-clock deadline across all
+/// underlying socket reads (resisting slow-drip partial-progress stalls).
+pub(crate) struct DeadlineBufReader<'a> {
+    reader: &'a mut std::io::BufReader<TcpStream>,
+    deadline: std::time::Instant,
+    timeout_msg: &'static str,
+}
+
+impl<'a> DeadlineBufReader<'a> {
+    pub(crate) fn new(
+        reader: &'a mut std::io::BufReader<TcpStream>,
+        deadline: std::time::Instant,
+        timeout_msg: &'static str,
+    ) -> Self {
+        Self {
+            reader,
+            deadline,
+            timeout_msg,
+        }
+    }
+
+    pub(crate) fn verify_not_expired(&self) -> std::io::Result<()> {
+        if io_now() > self.deadline {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                self.timeout_msg,
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl Drop for DeadlineBufReader<'_> {
+    fn drop(&mut self) {
+        let _ = self.reader.get_ref().set_read_timeout(None);
+    }
+}
+
+impl IoDeadlineCheck for DeadlineBufReader<'_> {
+    fn verify_io_deadline(&self) -> std::io::Result<()> {
+        self.verify_not_expired()
+    }
+}
+
+impl Read for DeadlineBufReader<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let rem = self.deadline.saturating_duration_since(io_now());
+        if rem.is_zero() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                self.timeout_msg,
+            ));
+        }
+        if !self.reader.buffer().is_empty() {
+            return self.reader.read(buf);
+        }
+        self.reader.get_ref().set_read_timeout(Some(rem))?;
+        let n = match self.reader.read(buf) {
+            Ok(n) => n,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                ) =>
+            {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    self.timeout_msg,
+                ));
+            }
+            Err(e) => return Err(e),
+        };
+        Ok(n)
+    }
+}
+
+/// Returns `true` when a handshake error was caused by a transient transport failure
+/// (timeout, connection reset/abort, broken pipe, or unexpected EOF — as opposed to an
+/// authentication or protocol rejection), so callers may safely retry in a bounded loop.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn is_handshake_timeout_error(err: &anyhow::Error) -> bool {
+    err.chain().any(|cause| {
+        cause.downcast_ref::<std::io::Error>().is_some_and(|io_e| {
+            matches!(
+                io_e.kind(),
+                std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+            )
+        })
+    })
+}
+
+/// Returns `true` for retryable transport-layer handshake errors (timeouts, resets, broken pipes,
+/// and unexpected EOF) while keeping authentication and protocol rejections terminal.
+pub fn is_handshake_retryable_transport_error(err: &anyhow::Error) -> bool {
+    err.chain().any(|cause| {
+        cause.downcast_ref::<std::io::Error>().is_some_and(|io_e| {
+            matches!(
+                io_e.kind(),
+                std::io::ErrorKind::TimedOut
+                    | std::io::ErrorKind::WouldBlock
+                    | std::io::ErrorKind::ConnectionReset
+                    | std::io::ErrorKind::ConnectionAborted
+                    | std::io::ErrorKind::BrokenPipe
+                    | std::io::ErrorKind::UnexpectedEof
+            )
+        })
+    })
+}
+
 /// Client-side mutual BLAKE3 handshake -> returns initialized StreamCipher.
 pub fn client_handshake(
     stream: &mut TcpStream,
@@ -493,8 +958,9 @@ pub fn client_handshake(
     req_threads: u16,
     req_mem_mb: u32,
 ) -> Result<(StreamCipher, WorkerCaps)> {
-    stream.set_read_timeout(Some(Duration::from_secs(10)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(10)))?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let mut d_stream = DeadlineTcp::new(stream, deadline, "worker handshake timed out");
+    d_stream.check_and_arm()?;
 
     let psk = psk_key(token);
     let mut client_nonce = [0u8; 32];
@@ -510,7 +976,7 @@ pub fn client_handshake(
 
     let mut plain = StreamCipher::new([0u8; 32], SecurityMode::AuthOnly, stream_id, true);
     plain.write_frame_slice(
-        stream,
+        &mut d_stream,
         FrameHeader {
             msg_type: MsgType::HelloClient,
             codec: 0,
@@ -527,7 +993,7 @@ pub fn client_handshake(
     // 2. Receive HelloServer: [server_nonce:32][server_mac:32] (no host metadata leaked pre-auth!)
     let mut buf = Vec::new();
     let hdr = plain
-        .read_frame_into(stream, &mut buf, 64 * 1024)
+        .read_frame_into(&mut d_stream, &mut buf, 64 * 1024)
         .context("failed reading worker HelloServer")?;
     if hdr.msg_type == MsgType::Error {
         bail!("worker rejected connection: {}", String::from_utf8_lossy(&buf));
@@ -545,7 +1011,7 @@ pub fn client_handshake(
     // 3. Send AuthClient: [client_mac:32]
     let client_mac = compute_mac(&psk, b"client-auth", &client_nonce, &server_nonce, mode.as_u8(), stream_id);
     plain.write_frame_slice(
-        stream,
+        &mut d_stream,
         FrameHeader {
             msg_type: MsgType::AuthClient,
             codec: 0,
@@ -563,13 +1029,14 @@ pub fn client_handshake(
     let session_key = derive_session_key(&psk, &client_nonce, &server_nonce, stream_id);
     let mut cipher = StreamCipher::new(session_key, mode, stream_id, true);
 
-    let hdr = cipher.read_frame_into(stream, &mut buf, 64 * 1024)?;
+    let hdr = cipher.read_frame_into(&mut d_stream, &mut buf, 64 * 1024)?;
     if hdr.msg_type == MsgType::Error {
         bail!("worker auth failed: {}", String::from_utf8_lossy(&buf));
     }
     if hdr.msg_type != MsgType::AuthOk {
         bail!("expected AuthOk, got {:?}", hdr.msg_type);
     }
+    d_stream.verify_not_expired()?;
     let caps = WorkerCaps::decode(&buf)?;
 
     // Clear short handshake timeout for streaming jobs
@@ -587,16 +1054,17 @@ pub fn server_handshake(
     allow_auth_only: bool,
     caps: &WorkerCaps,
 ) -> Result<(StreamCipher, u16, u32, u16)> {
-    // Pre-auth anti-slowloris timeout
-    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+    // Pre-auth anti-slowloris absolute deadline enforced on every read/write syscall
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let mut d_stream = DeadlineTcp::new(stream, deadline, "worker handshake timed out");
+    d_stream.check_and_arm()?;
 
     let psk = psk_key(token);
     let mut plain = StreamCipher::new([0u8; 32], SecurityMode::AuthOnly, 0, false);
     let mut buf = Vec::new();
 
     // 1. Read HelloClient
-    let hdr = plain.read_frame_into(stream, &mut buf, 4096)?;
+    let hdr = plain.read_frame_into(&mut d_stream, &mut buf, 4096)?;
     if hdr.msg_type != MsgType::HelloClient || buf.len() != 41 {
         bail!("invalid HelloClient frame");
     }
@@ -608,7 +1076,7 @@ pub fn server_handshake(
 
     if mode == SecurityMode::AuthOnly && !allow_auth_only {
         let _ = plain.write_frame_slice(
-            stream,
+            &mut d_stream,
             FrameHeader {
                 msg_type: MsgType::Error,
                 codec: 0,
@@ -633,7 +1101,7 @@ pub fn server_handshake(
     resp.extend_from_slice(&server_nonce);
     resp.extend_from_slice(&server_mac);
     plain.write_frame_slice(
-        stream,
+        &mut d_stream,
         FrameHeader {
             msg_type: MsgType::HelloServer,
             codec: 0,
@@ -648,7 +1116,7 @@ pub fn server_handshake(
     )?;
 
     // 3. Read AuthClient
-    let hdr = plain.read_frame_into(stream, &mut buf, 1024)?;
+    let hdr = plain.read_frame_into(&mut d_stream, &mut buf, 1024)?;
     if hdr.msg_type != MsgType::AuthClient || buf.len() != 32 {
         bail!("invalid AuthClient frame");
     }
@@ -656,7 +1124,7 @@ pub fn server_handshake(
     let expected_client_mac = compute_mac(&psk, b"client-auth", &client_nonce, &server_nonce, mode.as_u8(), stream_id);
     if !ct_eq_32(&client_mac, &expected_client_mac) {
         let _ = plain.write_frame_slice(
-            stream,
+            &mut d_stream,
             FrameHeader {
                 msg_type: MsgType::Error,
                 codec: 0,
@@ -677,7 +1145,7 @@ pub fn server_handshake(
     let mut cipher = StreamCipher::new(session_key, mode, stream_id, false);
     let mut caps_bytes = caps.encode();
     cipher.write_frame(
-        stream,
+        &mut d_stream,
         FrameHeader {
             msg_type: MsgType::AuthOk,
             codec: 0,
@@ -690,6 +1158,7 @@ pub fn server_handshake(
         },
         &mut caps_bytes,
     )?;
+    d_stream.verify_not_expired()?;
 
     stream.set_read_timeout(None)?;
     stream.set_write_timeout(None)?;
