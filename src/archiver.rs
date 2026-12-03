@@ -3018,6 +3018,7 @@ pub(crate) fn unix_open_newly_created_dir_0700(
     c_name: &std::ffi::CString,
     display: &str,
 ) -> Result<File> {
+    #[allow(unused_imports)]
     use std::ffi::CString;
     use std::os::unix::io::{AsRawFd, FromRawFd};
 
@@ -3197,6 +3198,7 @@ fn unix_restore_staging_0600_verified(
     expected_id: (u64, u64),
     rel_display: &str,
 ) -> Result<()> {
+    #[allow(unused_imports)]
     use std::ffi::CString;
     use std::os::unix::io::{AsRawFd, FromRawFd};
 
@@ -7133,6 +7135,7 @@ impl MultiFileUnpacker {
                             StagedKind::NewMember { inherited_acl } => {
                                 inherited_acl.as_ref().map_or(0, Vec::capacity)
                             }
+                            #[allow(unreachable_patterns)]
                             _ => 0,
                         };
                         let tmp_comps_bytes = comps_metadata_bytes(&staged.tmp_comps);

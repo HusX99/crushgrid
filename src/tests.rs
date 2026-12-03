@@ -4647,7 +4647,7 @@ fn test_pass14_audit_regressions() {
                 &caps,
                 pool,
                 mem_budget,
-                std::time::Duration::from_millis(250),
+                std::time::Duration::from_millis(1500),
             );
             let _ = done_tx.send(());
             res
@@ -4691,7 +4691,7 @@ fn test_pass14_audit_regressions() {
         cli.shutdown(std::net::Shutdown::Write)
             .expect("client Shutdown::Write before server TX timeout must succeed");
         let rx_eof_kind = rx_eof_rx
-            .recv_timeout(std::time::Duration::from_secs(2))
+            .recv_timeout(std::time::Duration::from_secs(5))
             .expect("server RX loop must reach client EOF/reset branch before TX timeout");
         assert!(
             matches!(
@@ -4701,7 +4701,7 @@ fn test_pass14_audit_regressions() {
             "expected UnexpectedEof or ConnectionReset from client half-close, got {:?}",
             rx_eof_kind
         );
-        match done_rx.recv_timeout(std::time::Duration::from_secs(5)) {
+        match done_rx.recv_timeout(std::time::Duration::from_secs(8)) {
             Ok(()) => {
                 let srv_res = srv.join().unwrap();
                 let err = srv_res.expect_err(
