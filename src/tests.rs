@@ -6806,13 +6806,18 @@ fn test_pass19_audit_regressions() {
 #[test]
 fn test_pass20_audit_regressions() {
     use crate::codec::{CodecId, compress_block};
-    use crate::container::{PackedFileEntry, read_manifest};
+    use crate::container::read_manifest;
+    #[cfg(unix)]
+    use crate::container::PackedFileEntry;
     use crate::pool::{BudgetAcquireOutcome, ByteBudget};
     use crate::protocol::{SecurityMode, WireCodec, WorkerCaps};
     use crate::resource::{NodeSpec, ProbedNode};
     use crate::scheduler::{
-        DecompressParams, ScheduleMode, StagedSingleFile, run_decompress,
+        DecompressParams, ScheduleMode, run_decompress,
     };
+    #[cfg(unix)]
+    use crate::scheduler::StagedSingleFile;
+    #[cfg(unix)]
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
 

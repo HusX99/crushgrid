@@ -323,6 +323,7 @@ impl JobCancelCtrl {
         self.admittable_nodes.lock().unwrap().remove(&node_idx);
     }
 
+    #[allow(deprecated)]
     fn mark_remote_task_done(&self) {
         let _ = self
             .remote_required_tasks
@@ -662,6 +663,7 @@ impl TaskAttemptGuard {
         self.armed = false;
     }
 
+    #[allow(deprecated)]
     fn dec_outstanding(&self) -> usize {
         self.task
             .outstanding_attempts

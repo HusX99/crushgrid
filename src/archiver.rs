@@ -1649,6 +1649,7 @@ mod win_rel {
         Ok(f)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn nt_create_rel_full(
         parent: &File,
         name: &OsStr,
@@ -2094,7 +2095,8 @@ mod win_rel {
         if !*members_published {
         // Reserve slots for on-demand Reopen parent + active file handles so retained handles stay strictly within fd_budget.
         let dir_cache_cap = fd_budget.max(4).saturating_sub(3);
-        let mut dir_cache: HashMap<Vec<std::ffi::OsString>, (Arc<File>, (u64, u64))> = HashMap::new();
+        type WinDirHandleCache = HashMap<Vec<std::ffi::OsString>, (Arc<File>, (u64, u64))>;
+        let mut dir_cache: WinDirHandleCache = HashMap::new();
         let mut published: Vec<WinPublishedEntry> = Vec::with_capacity(staged_list.len());
 
         let commit_res: Result<()> = (|| {

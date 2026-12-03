@@ -860,7 +860,7 @@ pub(crate) fn write_private_file_atomic(out_path: &Path, contents: &[u8], force:
                 .with_context(|| format!("failed creating {}", out_path.display()))?;
         }
         drop(stage_dir_handle);
-        return Ok(());
+        Ok(())
     }
 
     #[cfg(unix)]
