@@ -1,0 +1,66 @@
+# CircleCI v2.1 configuration — adapted from official CircleCI Rust starter template
+version: 2.1
+
+jobs:
+  build-and-test:
+    docker:
+      - image: cimg/base:current
+    resource_class: large
+    steps:
+      - checkout
+
+      - run:
+          name: Install system packages & Rust stable toolchain (Linux + Windows targets)
+          command: |
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends build-essential pkg-config shellcheck gcc-mingw-w64-x86-64
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable --component clippy rustfmt --target x86_64-pc-windows-gnu
+            echo 'export PATH="$HOME/.cargo/bin:$PATH"' >> "$BASH_ENV"
+
+      - restore_cache:
+          keys:
+            - crushgrid-cargo-v1-{{ checksum "Cargo.lock" }}
+            - crushgrid-cargo-v1-
+
+      - run:
+          name: Lint shell scripts, formatting, and Linux + Windows Clippy (-D warnings)
+          command: |
+            bash -n scripts/tune-linux.sh
+            shellcheck -S warning scripts/tune-linux.sh
+            cargo fmt --all -- --check
+            cargo clippy --locked --all-targets -- -D warnings
+            cargo clippy --locked --all-targets --target x86_64-pc-windows-gnu -- -D warnings
+
+      - run:
+          name: Run debug and release test suites
+          command: |
+            cargo test --locked
+            cargo test --locked --release
+
+      - run:
+          name: Build standalone Linux & Windows release binaries
+          command: |
+            cargo build --locked --release
+            cargo build --locked --release --target x86_64-pc-windows-gnu
+            mkdir -p /tmp/crushgrid-artifacts
+            cp target/release/crushgrid /tmp/crushgrid-artifacts/crushgrid-linux-x86_64
+            cp target/x86_64-pc-windows-gnu/release/crushgrid.exe /tmp/crushgrid-artifacts/crushgrid-windows-x86_64.exe
+            chmod +x /tmp/crushgrid-artifacts/crushgrid-linux-x86_64
+            /tmp/crushgrid-artifacts/crushgrid-linux-x86_64 --version
+            (cd /tmp/crushgrid-artifacts && sha256sum crushgrid-* > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+
+      - save_cache:
+          key: crushgrid-cargo-v1-{{ checksum "Cargo.lock" }}
+          paths:
+            - ~/.cargo/registry
+            - ~/.cargo/git
+            - target
+
+      - store_artifacts:
+          path: /tmp/crushgrid-artifacts
+          destination: crushgrid-release
+
+workflows:
+  ci:
+    jobs:
+      - build-and-test
