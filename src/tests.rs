@@ -98,12 +98,18 @@ fn all_six_codecs_roundtrip_edge_sizes() {
         let mut x: u64 = 0xDEADBEEF_CAFEBABE;
         let mut rnd = vec![0u8; 70_000];
         for b in &mut rnd {
-            x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            x = x
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             *b = (x >> 33) as u8;
         }
         let comp = compress_block(codec, lvl, &rnd).unwrap();
         let dec = decompress_block(codec, &comp, rnd.len()).unwrap();
-        assert_eq!(rnd, dec, "incompressible roundtrip mismatch for {:?}", codec);
+        assert_eq!(
+            rnd, dec,
+            "incompressible roundtrip mismatch for {:?}",
+            codec
+        );
     }
 }
 
@@ -114,7 +120,11 @@ fn reject_malicious_decoder_oom_headers() {
     bad_ppmd.extend_from_slice(&u32::MAX.to_le_bytes());
     bad_ppmd.extend_from_slice(&[0u8; 32]);
     let err = decompress_block(CodecId::Ppmd, &bad_ppmd, 1024).unwrap_err();
-    assert!(err.to_string().contains("outside safe limit"), "unexpected err: {}", err);
+    assert!(
+        err.to_string().contains("outside safe limit"),
+        "unexpected err: {}",
+        err
+    );
 
     // 2. Crafted PPMd7 invalid order 99
     let mut bad_order = vec![99u8];
@@ -127,7 +137,11 @@ fn reject_malicious_decoder_oom_headers() {
     bad_bz3.extend_from_slice(&(511 * 1024 * 1024u32).to_le_bytes());
     bad_bz3.extend_from_slice(&[0u8; 32]);
     let err = decompress_block(CodecId::Bzip3, &bad_bz3, 1024).unwrap_err();
-    assert!(err.to_string().contains("exceeds hard safety limit"), "unexpected err: {}", err);
+    assert!(
+        err.to_string().contains("exceeds hard safety limit"),
+        "unexpected err: {}",
+        err
+    );
 
     // 4. Crafted LZ4 size-prepended header declaring 4 GiB uncompressed output
     let mut bad_lz4 = u32::MAX.to_le_bytes().to_vec();
@@ -188,7 +202,10 @@ fn sqz_v3_multicodec_pack_unpack_and_zst_roundtrip() {
     fs::write(src.join("nested/copy.rs"), &text).unwrap();
 
     let mut fake_elf = Vec::with_capacity(128 * 1024);
-    let x86_stub = [0x55u8, 0x48, 0x89, 0xE5, 0xE8, 0x12, 0x00, 0x00, 0x00, 0x48, 0x83, 0xC4, 0x10, 0x5D, 0xC3, 0x90];
+    let x86_stub = [
+        0x55u8, 0x48, 0x89, 0xE5, 0xE8, 0x12, 0x00, 0x00, 0x00, 0x48, 0x83, 0xC4, 0x10, 0x5D, 0xC3,
+        0x90,
+    ];
     while fake_elf.len() < 128 * 1024 {
         fake_elf.extend_from_slice(&x86_stub);
     }
@@ -235,11 +252,17 @@ fn sqz_v3_multicodec_pack_unpack_and_zst_roundtrip() {
     let manifest = read_manifest(&mut f).unwrap();
     assert_eq!(manifest.format, ContainerFormat::Sqz);
     assert!(
-        manifest.entries.iter().any(|e| e.slab_codec == CodecId::Bzip3),
+        manifest
+            .entries
+            .iter()
+            .any(|e| e.slab_codec == CodecId::Bzip3),
         "expected at least one Bzip3 slab entry"
     );
     assert!(
-        manifest.entries.iter().any(|e| e.slab_codec == CodecId::Lzma2Bcj),
+        manifest
+            .entries
+            .iter()
+            .any(|e| e.slab_codec == CodecId::Lzma2Bcj),
         "expected at least one Lzma2Bcj slab entry"
     );
 
@@ -259,10 +282,22 @@ fn sqz_v3_multicodec_pack_unpack_and_zst_roundtrip() {
     })
     .unwrap();
 
-    assert_eq!(fs::read(src.join("main.rs")).unwrap(), fs::read(restored.join("main.rs")).unwrap());
-    assert_eq!(fs::read(src.join("nested/copy.rs")).unwrap(), fs::read(restored.join("nested/copy.rs")).unwrap());
-    assert_eq!(fs::read(src.join("app.elf")).unwrap(), fs::read(restored.join("app.elf")).unwrap());
-    assert_eq!(fs::read(src.join("random.bin")).unwrap(), fs::read(restored.join("random.bin")).unwrap());
+    assert_eq!(
+        fs::read(src.join("main.rs")).unwrap(),
+        fs::read(restored.join("main.rs")).unwrap()
+    );
+    assert_eq!(
+        fs::read(src.join("nested/copy.rs")).unwrap(),
+        fs::read(restored.join("nested/copy.rs")).unwrap()
+    );
+    assert_eq!(
+        fs::read(src.join("app.elf")).unwrap(),
+        fs::read(restored.join("app.elf")).unwrap()
+    );
+    assert_eq!(
+        fs::read(src.join("random.bin")).unwrap(),
+        fs::read(restored.join("random.bin")).unwrap()
+    );
 
     // Also verify single-file .zst seekable compress/decompress
     let zst_arc = dir.join("main.rs.zst");
@@ -305,14 +340,18 @@ fn sqz_v3_multicodec_pack_unpack_and_zst_roundtrip() {
         quiet: true,
     })
     .unwrap();
-    assert_eq!(fs::read(src.join("main.rs")).unwrap(), fs::read(&zst_out).unwrap());
+    assert_eq!(
+        fs::read(src.join("main.rs")).unwrap(),
+        fs::read(&zst_out).unwrap()
+    );
 }
 
 #[test]
 fn natural_language_parser_all_cases() {
     // Use a test-controlled empty directory so `./logs` classification never depends on checkout CWD.
     let nl_cwd = temp_test_dir("nl_parser_cwd");
-    let parse1 = |s: &str| crate::nl::parse_natural_tokens_in_dir(&[s.to_string()], &nl_cwd).unwrap();
+    let parse1 =
+        |s: &str| crate::nl::parse_natural_tokens_in_dir(&[s.to_string()], &nl_cwd).unwrap();
 
     // Quick-start example from `-h` & README: must NOT emit `-o possible`!
     let r = parse1("compress ./logs as small as possible");
@@ -325,7 +364,8 @@ fn natural_language_parser_all_cases() {
     // Filename containing trigger keyword (`audit.log`) must NOT route to `doctor` (CWD-independent fixture)
     let nl_dir = temp_test_dir("nl_audit_fixture");
     fs::write(nl_dir.join("audit.log"), b"log-entry\n").unwrap();
-    let r = crate::nl::parse_natural_tokens_in_dir(&["compress audit.log".into()], &nl_dir).unwrap();
+    let r =
+        crate::nl::parse_natural_tokens_in_dir(&["compress audit.log".into()], &nl_dir).unwrap();
     assert_eq!(r, vec!["compress", "audit.log"]);
 
     // `"big ram"` must NOT become `--mem-limit BIG`!
@@ -336,7 +376,15 @@ fn natural_language_parser_all_cases() {
     let r = parse1("compress ./logs using 50% cpu and 2GiB ram locally");
     assert_eq!(
         r,
-        vec!["pack", "./logs", "--mem-limit", "2GIB", "--local-threads", "50%", "--local"]
+        vec![
+            "pack",
+            "./logs",
+            "--mem-limit",
+            "2GIB",
+            "--local-threads",
+            "50%",
+            "--local"
+        ]
     );
 
     // Explicit `decompress foo.sqz` routes to `decompress` (single-file safe)
@@ -348,10 +396,19 @@ fn natural_language_parser_all_cases() {
     assert_eq!(r, vec!["unpack", "backup.sqz", "-o", "./restored"]);
 
     // Quoted Windows path with spaces preserved cleanly!
-    let r = parse1("compress \"D:\\my folder\\data\" as small as possible into \"D:\\out dir\\backup.sqz\"");
+    let r = parse1(
+        "compress \"D:\\my folder\\data\" as small as possible into \"D:\\out dir\\backup.sqz\"",
+    );
     assert_eq!(
         r,
-        vec!["pack", "D:\\my folder\\data", "-o", "D:\\out dir\\backup.sqz", "--preset", "max"]
+        vec![
+            "pack",
+            "D:\\my folder\\data",
+            "-o",
+            "D:\\out dir\\backup.sqz",
+            "--preset",
+            "max"
+        ]
     );
     assert!(format_resolved_command(&r).contains("'D:\\my folder\\data'"));
 
@@ -380,7 +437,8 @@ fn protocol_post_auth_caps_and_wrong_token_rejection() {
     let caps_c = caps.clone();
     let srv = thread::spawn(move || {
         let (mut s, _) = listener.accept().unwrap();
-        let (mut c, _, _, _) = server_handshake(&mut s, "StrongSecretToken123!", false, &caps_c).unwrap();
+        let (mut c, _, _, _) =
+            server_handshake(&mut s, "StrongSecretToken123!", false, &caps_c).unwrap();
         let mut buf = Vec::new();
         let hdr = c.read_frame_into(&mut s, &mut buf, 1024 * 1024).unwrap();
         assert_eq!(hdr.msg_type, MsgType::ProbeReq);
@@ -388,7 +446,15 @@ fn protocol_post_auth_caps_and_wrong_token_rejection() {
     });
 
     let mut cli = TcpStream::connect(addr).unwrap();
-    let (mut c, got_caps) = client_handshake(&mut cli, "StrongSecretToken123!", SecurityMode::Aead, 0, 4, 1024).unwrap();
+    let (mut c, got_caps) = client_handshake(
+        &mut cli,
+        "StrongSecretToken123!",
+        SecurityMode::Aead,
+        0,
+        4,
+        1024,
+    )
+    .unwrap();
     assert_eq!(got_caps.hostname, "secret-host");
     assert_eq!(got_caps.max_threads, 8);
     let mut payload = b"hello-aead".to_vec();
@@ -418,7 +484,14 @@ fn protocol_post_auth_caps_and_wrong_token_rejection() {
         server_handshake(&mut s, "StrongSecretToken123!", false, &caps2).map(|_| ())
     });
     let mut cli2 = TcpStream::connect(addr2).unwrap();
-    let res = client_handshake(&mut cli2, "WrongToken999999!", SecurityMode::Aead, 0, 4, 1024);
+    let res = client_handshake(
+        &mut cli2,
+        "WrongToken999999!",
+        SecurityMode::Aead,
+        0,
+        4,
+        1024,
+    );
     let err2 = match res {
         Ok(_) => panic!("client_handshake must reject mismatched server MAC"),
         Err(e) => e,
@@ -467,7 +540,9 @@ fn protocol_post_auth_caps_and_wrong_token_rejection() {
             )
             .unwrap();
         let mut hs_buf = Vec::new();
-        let hs_hdr = plain.read_frame_into(&mut raw_cli, &mut hs_buf, 4096).unwrap();
+        let hs_hdr = plain
+            .read_frame_into(&mut raw_cli, &mut hs_buf, 4096)
+            .unwrap();
         assert_eq!(hs_hdr.msg_type, MsgType::HelloServer);
         assert_eq!(
             hs_buf.len(),
@@ -475,7 +550,9 @@ fn protocol_post_auth_caps_and_wrong_token_rejection() {
             "Pass-21 #5: HelloServer MUST be exactly 64 bytes (32B server nonce + 32B server MAC) with no pre-auth capability fields"
         );
         assert!(
-            !hs_buf.windows(caps.hostname.len()).any(|w| w == caps.hostname.as_bytes()),
+            !hs_buf
+                .windows(caps.hostname.len())
+                .any(|w| w == caps.hostname.as_bytes()),
             "HelloServer must never include WorkerCaps before authentication"
         );
         let mut bogus_mac = vec![0xEEu8; 32];
@@ -496,7 +573,9 @@ fn protocol_post_auth_caps_and_wrong_token_rejection() {
             )
             .unwrap();
         let mut resp_buf = Vec::new();
-        let resp_hdr = plain.read_frame_into(&mut raw_cli, &mut resp_buf, 4096).unwrap();
+        let resp_hdr = plain
+            .read_frame_into(&mut raw_cli, &mut resp_buf, 4096)
+            .unwrap();
         assert_eq!(resp_hdr.msg_type, MsgType::Error);
         assert!(
             String::from_utf8_lossy(&resp_buf).contains("authentication failed"),
@@ -510,7 +589,11 @@ fn protocol_post_auth_caps_and_wrong_token_rejection() {
         let mut eof_probe = [0u8; 1];
         let n = std::io::Read::read(&mut raw_cli, &mut eof_probe)
             .expect("expected clean EOF immediately after auth rejection Error frame");
-        assert_eq!(n, 0, "server sent unexpected extra byte after Error frame: {:?}", eof_probe);
+        assert_eq!(
+            n, 0,
+            "server sent unexpected extra byte after Error frame: {:?}",
+            eof_probe
+        );
     }
     let srv3_err = format!("{:#}", srv3.join().unwrap().unwrap_err());
     assert!(
@@ -535,12 +618,20 @@ fn protocol_established_aead_frame_tamper_rejection() {
     };
     let srv = thread::spawn(move || {
         let (mut s, _) = listener.accept().unwrap();
-        let (srv_cipher, _, _, _) = server_handshake(&mut s, "StrongSecretToken123!", false, &caps).unwrap();
+        let (srv_cipher, _, _, _) =
+            server_handshake(&mut s, "StrongSecretToken123!", false, &caps).unwrap();
         srv_cipher
     });
     let mut cli = TcpStream::connect(addr).unwrap();
-    let (mut cli_cipher, _) =
-        client_handshake(&mut cli, "StrongSecretToken123!", SecurityMode::Aead, 0, 4, 1024).unwrap();
+    let (mut cli_cipher, _) = client_handshake(
+        &mut cli,
+        "StrongSecretToken123!",
+        SecurityMode::Aead,
+        0,
+        4,
+        1024,
+    )
+    .unwrap();
     let mut srv_cipher = srv.join().unwrap();
 
     let mut wire = Vec::new();
@@ -575,7 +666,9 @@ fn protocol_established_aead_frame_tamper_rejection() {
     let mut cursor = std::io::Cursor::new(&tampered);
     let mut decoded = Vec::new();
     assert!(
-        srv_cipher.read_frame_into(&mut cursor, &mut decoded, 1024 * 1024).is_err(),
+        srv_cipher
+            .read_frame_into(&mut cursor, &mut decoded, 1024 * 1024)
+            .is_err(),
         "tampered AEAD frame MUST be rejected"
     );
 }
@@ -651,7 +744,11 @@ fn reject_corrupted_manifest_huge_entry_count() {
     blob.extend_from_slice(&(payload.len() as u64).to_le_bytes());
     blob.extend_from_slice(&comp);
     let err = decode_file_manifest(&blob).unwrap_err();
-    assert!(err.to_string().contains("exceeds payload capacity"), "got {}", err);
+    assert!(
+        err.to_string().contains("exceeds payload capacity"),
+        "got {}",
+        err
+    );
 }
 
 #[test]
@@ -721,7 +818,8 @@ fn security_bounds_quotes_budget_and_cli_regressions() {
     );
     budget.cancel();
     assert!(
-        rx.recv_timeout(std::time::Duration::from_secs(2)).expect("waiter timed out after cancel"),
+        rx.recv_timeout(std::time::Duration::from_secs(2))
+            .expect("waiter timed out after cancel"),
         "cancelled ByteBudget MUST wake acquirer with None"
     );
     waiter.join().unwrap();
@@ -741,16 +839,22 @@ fn security_bounds_quotes_budget_and_cli_regressions() {
     fs::write(sub_cwd.join("compress"), b"dummy").unwrap();
     fs::write(sub_cwd.join("fast"), b"decoy").unwrap();
     fs::create_dir_all(sub_cwd.join("logs")).unwrap();
-    let verb_tokens = parse_natural_tokens_in_dir(&["compress ./report.bin".into()], &sub_cwd).unwrap();
+    let verb_tokens =
+        parse_natural_tokens_in_dir(&["compress ./report.bin".into()], &sub_cwd).unwrap();
     let self_named = parse_natural_tokens_in_dir(&["compress compress".into()], &sub_cwd).unwrap();
-    let fast_vs_logs = parse_natural_tokens_in_dir(&["fast backup of ./logs using 50% cpu".into()], &sub_cwd).unwrap();
+    let fast_vs_logs =
+        parse_natural_tokens_in_dir(&["fast backup of ./logs using 50% cpu".into()], &sub_cwd)
+            .unwrap();
     assert_eq!(verb_tokens[0], "compress");
     assert_eq!(verb_tokens[1], "./report.bin");
     assert_eq!(self_named[0], "compress");
     assert_eq!(self_named[1], "compress");
     assert_eq!(fast_vs_logs[0], "pack");
     assert_eq!(fast_vs_logs[1], "./logs");
-    assert!(fast_vs_logs.contains(&"--preset".to_string()) && fast_vs_logs.contains(&"fast".to_string()));
+    assert!(
+        fast_vs_logs.contains(&"--preset".to_string())
+            && fast_vs_logs.contains(&"fast".to_string())
+    );
 
     let joined_quote = parse_natural_tokens(&["compress \"./logs\"/audit.log".into()]).unwrap();
     assert_eq!(joined_quote[1], "./logs/audit.log");
@@ -765,7 +869,11 @@ fn security_bounds_quotes_budget_and_cli_regressions() {
     assert!(validate_cluster_config(&parsed_cfg).is_err());
 
     let cfg_v2_path = dir.join("quoted_v2.conf");
-    fs::write(&cfg_v2_path, "# crushgrid-config-format: 2\ntoken = \"'abc'\" # comment\nsecurity = typo\n").unwrap();
+    fs::write(
+        &cfg_v2_path,
+        "# crushgrid-config-format: 2\ntoken = \"'abc'\" # comment\nsecurity = typo\n",
+    )
+    .unwrap();
     let parsed_v2_cfg = load_cluster_file(&cfg_v2_path).unwrap();
     assert_eq!(parsed_v2_cfg.token.as_deref(), Some("'abc'"));
     assert!(validate_cluster_config(&parsed_v2_cfg).is_err());
@@ -780,7 +888,9 @@ fn security_bounds_quotes_budget_and_cli_regressions() {
     let short_file_tok = load_cluster_file(&cfg_path).unwrap();
     assert!(validate_cluster_config_with_env(&short_file_tok, None).is_err());
     assert!(validate_cluster_config_with_env(&short_file_tok, Some("short")).is_err());
-    assert!(validate_cluster_config_with_env(&short_file_tok, Some("valid_override_token")).is_ok());
+    assert!(
+        validate_cluster_config_with_env(&short_file_tok, Some("valid_override_token")).is_ok()
+    );
 
     assert!(NodeSpec::parse("192.168.1.40:99999").is_err());
     assert!(NodeSpec::parse("192.168.1.40:0").is_err());
@@ -801,7 +911,11 @@ fn security_bounds_quotes_budget_and_cli_regressions() {
         Some("rel_home"),
         false,
     );
-    assert!(cands.is_empty(), "relative env base paths MUST be ignored: {:?}", cands);
+    assert!(
+        cands.is_empty(),
+        "relative env base paths MUST be ignored: {:?}",
+        cands
+    );
 
     let sec_cfg = dir.join("secret.conf");
     write_private_file_atomic(&sec_cfg, b"first-secret", false).unwrap();
@@ -871,7 +985,9 @@ fn security_bounds_quotes_budget_and_cli_regressions() {
 
     // 8) Corrupted raw slab with comp_len != orig_len must reach raw check and fail extraction
     {
-        use crate::container::{CHUNK_FLAG_RAW_STORED, ChunkIndexEntry, SQZ_HEADER_LEN, finalize_sqz};
+        use crate::container::{
+            CHUNK_FLAG_RAW_STORED, ChunkIndexEntry, SQZ_HEADER_LEN, finalize_sqz,
+        };
         let bad_raw_sqz = dir.join("bad_raw.sqz");
         let mut f = fs::OpenOptions::new()
             .write(true)
@@ -893,17 +1009,7 @@ fn security_bounds_quotes_budget_and_cli_regressions() {
             chunk_flags: CHUNK_FLAG_RAW_STORED,
             slab_codec: CodecId::Raw,
         };
-        finalize_sqz(
-            &mut f,
-            CodecId::Raw,
-            0,
-            4096,
-            1,
-            [0u8; 32],
-            &[entry],
-            &[],
-        )
-        .unwrap();
+        finalize_sqz(&mut f, CodecId::Raw, 0, 4096, 1, [0u8; 32], &[entry], &[]).unwrap();
         drop(f);
         let probed = probe_nodes(&[NodeSpec::local_default()], "", SecurityMode::Aead);
         let bad_out = dir.join("bad_raw_out.bin");
@@ -923,7 +1029,8 @@ fn security_bounds_quotes_budget_and_cli_regressions() {
         })
         .unwrap_err();
         assert!(
-            err.to_string().contains("stored length 2 does not match orig_len 1"),
+            err.to_string()
+                .contains("stored length 2 does not match orig_len 1"),
             "unexpected error: {}",
             err
         );
@@ -945,7 +1052,10 @@ fn security_bounds_quotes_budget_and_cli_regressions() {
         // Bzip3 combined working memory ceiling check (>32 MiB rejected before decoder init; <=32 MiB legacy supported)
         let mut fake_bz3 = Vec::from(*b"BZ3v1");
         fake_bz3.extend_from_slice(&(33i32 * 1024 * 1024).to_le_bytes());
-        let bz3_err = format!("{:#}", decompress_block(CodecId::Bzip3, &fake_bz3, 16).unwrap_err());
+        let bz3_err = format!(
+            "{:#}",
+            decompress_block(CodecId::Bzip3, &fake_bz3, 16).unwrap_err()
+        );
         assert!(
             bz3_err.contains("working memory"),
             "expected bzip3 working memory gate error, got: {}",
@@ -953,7 +1063,9 @@ fn security_bounds_quotes_budget_and_cli_regressions() {
         );
 
         // Stored manifest ceiling exceeds raw cap (handles incompressible near-limit framing)
-        const { assert!(MAX_MANIFEST_STORED_BYTES > MAX_MANIFEST_UNCOMPRESSED_BYTES); }
+        const {
+            assert!(MAX_MANIFEST_STORED_BYTES > MAX_MANIFEST_UNCOMPRESSED_BYTES);
+        }
 
         // Sparse seek table RAM cap enforced before allocating huge seek table
         let sparse_sqz = dir.join("sparse_table.sqz");
@@ -984,35 +1096,88 @@ fn security_bounds_quotes_budget_and_cli_regressions() {
         fs::create_dir_all(&pre_dir).unwrap();
         fs::write(pre_dir.join("keep.txt"), b"must_stay_intact").unwrap();
         let bad_later_span = vec![
-            PackedFileEntry { rel_path: "keep.txt".into(), stream_offset: 0, size: 4, mtime_secs: 0, is_dir: false },
-            PackedFileEntry { rel_path: "oob.txt".into(), stream_offset: 4, size: 99, mtime_secs: 0, is_dir: false },
+            PackedFileEntry {
+                rel_path: "keep.txt".into(),
+                stream_offset: 0,
+                size: 4,
+                mtime_secs: 0,
+                is_dir: false,
+            },
+            PackedFileEntry {
+                rel_path: "oob.txt".into(),
+                stream_offset: 4,
+                size: 99,
+                mtime_secs: 0,
+                is_dir: false,
+            },
         ];
         assert!(MultiFileUnpacker::prepare(&pre_dir, &bad_later_span, 10, true).is_err());
-        assert_eq!(fs::read(pre_dir.join("keep.txt")).unwrap(), b"must_stay_intact");
+        assert_eq!(
+            fs::read(pre_dir.join("keep.txt")).unwrap(),
+            b"must_stay_intact"
+        );
 
         // Overlapping spans and duplicate paths rejected before touching files
         let overlap_entries = vec![
-            PackedFileEntry { rel_path: "a.bin".into(), stream_offset: 0, size: 8, mtime_secs: 0, is_dir: false },
-            PackedFileEntry { rel_path: "b.bin".into(), stream_offset: 1, size: 1, mtime_secs: 0, is_dir: false },
+            PackedFileEntry {
+                rel_path: "a.bin".into(),
+                stream_offset: 0,
+                size: 8,
+                mtime_secs: 0,
+                is_dir: false,
+            },
+            PackedFileEntry {
+                rel_path: "b.bin".into(),
+                stream_offset: 1,
+                size: 1,
+                mtime_secs: 0,
+                is_dir: false,
+            },
         ];
         assert!(MultiFileUnpacker::prepare(&pre_dir, &overlap_entries, 10, true).is_err());
 
         let dup_entries = vec![
-            PackedFileEntry { rel_path: "dup.txt".into(), stream_offset: 0, size: 2, mtime_secs: 0, is_dir: false },
-            PackedFileEntry { rel_path: "./dup.txt".into(), stream_offset: 2, size: 2, mtime_secs: 0, is_dir: false },
+            PackedFileEntry {
+                rel_path: "dup.txt".into(),
+                stream_offset: 0,
+                size: 2,
+                mtime_secs: 0,
+                is_dir: false,
+            },
+            PackedFileEntry {
+                rel_path: "./dup.txt".into(),
+                stream_offset: 2,
+                size: 2,
+                mtime_secs: 0,
+                is_dir: false,
+            },
         ];
         let dup_err = MultiFileUnpacker::prepare(&pre_dir, &dup_entries, 4, true)
             .err()
             .expect("duplicate normalized path must be rejected");
         assert!(
-            format!("{:#}", dup_err).to_ascii_lowercase().contains("duplicate"),
+            format!("{:#}", dup_err)
+                .to_ascii_lowercase()
+                .contains("duplicate"),
             "expected duplicate-path diagnostic, got: {:#}",
             dup_err
         );
         // Passing control: distinct paths covering the exact same 4-byte span [0..2, 2..4]
         let ok_distinct_entries = vec![
-            PackedFileEntry { rel_path: "distinct_a.txt".into(), stream_offset: 0, size: 2, mtime_secs: 0, is_dir: false },
-            PackedFileEntry { rel_path: "distinct_b.txt".into(), stream_offset: 2, size: 2, mtime_secs: 0, is_dir: false },
+            PackedFileEntry {
+                rel_path: "distinct_a.txt".into(),
+                stream_offset: 0,
+                size: 2,
+                mtime_secs: 0,
+                is_dir: false,
+            },
+            PackedFileEntry {
+                rel_path: "distinct_b.txt".into(),
+                stream_offset: 2,
+                size: 2,
+                mtime_secs: 0,
+                is_dir: false,
+            },
         ];
         assert!(MultiFileUnpacker::prepare(&pre_dir, &ok_distinct_entries, 4, true).is_ok());
 
@@ -1033,7 +1198,10 @@ fn security_bounds_quotes_budget_and_cli_regressions() {
             let mut unpacker = MultiFileUnpacker::prepare(&ow_dir, &entries, 4, true).unwrap();
             unpacker.write_slab(0, b"NEW!").unwrap();
             // Original stays intact until commit() succeeds!
-            assert_eq!(fs::read(ow_dir.join("member.txt")).unwrap(), b"do_not_truncate");
+            assert_eq!(
+                fs::read(ow_dir.join("member.txt")).unwrap(),
+                b"do_not_truncate"
+            );
             unpacker.commit().unwrap();
             assert_eq!(fs::read(&outside).unwrap(), b"do_not_truncate");
             assert_eq!(fs::read(ow_dir.join("member.txt")).unwrap(), b"NEW!");
@@ -1044,30 +1212,45 @@ fn security_bounds_quotes_budget_and_cli_regressions() {
         let apos = parse_natural_tokens(&["compress ./report's.log".into()]).unwrap();
         assert_eq!(apos, vec!["compress", "./report's.log"]);
         let nb_specs = crate::collect_node_specs(
-            &["worker1:7878:threads=max".into(), "worker2:7878:threads=max,s=5".into()],
+            &[
+                "worker1:7878:threads=max".into(),
+                "worker2:7878:threads=max,s=5".into(),
+            ],
             None,
             6,
         )
         .unwrap();
         assert_eq!(nb_specs[0].streams, 6);
         assert_eq!(nb_specs[1].streams, 5);
-        let (_, auto_lvl_max) = pick_auto_slab_codec(b"plain ascii text line\n", Preset::Max, Some(1));
+        let (_, auto_lvl_max) =
+            pick_auto_slab_codec(b"plain ascii text line\n", Preset::Max, Some(1));
         assert_eq!(auto_lvl_max, 1);
-        let quoted_unix = crate::resource::format_shell_path(Path::new("/tmp/My Config/cluster.conf"), false);
+        let quoted_unix =
+            crate::resource::format_shell_path(Path::new("/tmp/My Config/cluster.conf"), false);
         assert_eq!(quoted_unix, "'/tmp/My Config/cluster.conf'");
     }
 
     // 10) Pass-4 audit regressions
     {
-        use crate::codec::{XZ_DECODE_MEM_BYTES, codec_decode_working_mem, codec_encode_working_mem};
+        use crate::codec::{
+            XZ_DECODE_MEM_BYTES, codec_decode_working_mem, codec_encode_working_mem,
+        };
         use crate::pool::ByteBudget;
-        use crate::resource::{MAX_CLUSTER_CONFIG_BYTES, resolve_effective_token, validate_token_security};
+        use crate::resource::{
+            MAX_CLUSTER_CONFIG_BYTES, resolve_effective_token, validate_token_security,
+        };
         use std::io::Write as _;
 
         // IPv6 bracket validation & trailing colon NodeSpec
-        assert_eq!(NodeSpec::parse("worker.example.com:7878:").unwrap().target, "worker.example.com:7878");
+        assert_eq!(
+            NodeSpec::parse("worker.example.com:7878:").unwrap().target,
+            "worker.example.com:7878"
+        );
         assert!(NodeSpec::parse("[not-an-ip]:7878").is_err());
-        assert_eq!(NodeSpec::parse("[fe80::1%eth0]:7878").unwrap().target, "[fe80::1%eth0]:7878");
+        assert_eq!(
+            NodeSpec::parse("[fe80::1%eth0]:7878").unwrap().target,
+            "[fe80::1%eth0]:7878"
+        );
 
         // Token resolution parity & shipped sample placeholder rejection
         assert_eq!(
@@ -1094,13 +1277,24 @@ fn security_bounds_quotes_budget_and_cli_regressions() {
         assert!(load_cluster_file(Path::new("/dev/null")).is_err());
 
         // LZMA2 CompMem / DecMem estimates & ByteBudget::acquire_additional forward-progress check
-        assert_eq!(codec_encode_working_mem(CodecId::Lzma2, 6, 16 * 1024 * 1024), 94 * 1024 * 1024);
-        assert_eq!(codec_encode_working_mem(CodecId::Lzma2Bcj, 9, 16 * 1024 * 1024), 674 * 1024 * 1024);
-        assert_eq!(codec_decode_working_mem(CodecId::Lzma2, &[]), XZ_DECODE_MEM_BYTES);
+        assert_eq!(
+            codec_encode_working_mem(CodecId::Lzma2, 6, 16 * 1024 * 1024),
+            94 * 1024 * 1024
+        );
+        assert_eq!(
+            codec_encode_working_mem(CodecId::Lzma2Bcj, 9, 16 * 1024 * 1024),
+            674 * 1024 * 1024
+        );
+        assert_eq!(
+            codec_decode_working_mem(CodecId::Lzma2, &[]),
+            XZ_DECODE_MEM_BYTES
+        );
 
         let budget_small = ByteBudget::new(512 * 1024 * 1024);
         let g1 = budget_small.acquire(16 * 1024 * 1024).unwrap();
-        let g2 = budget_small.acquire_additional(674 * 1024 * 1024, 16 * 1024 * 1024).unwrap();
+        let g2 = budget_small
+            .acquire_additional(674 * 1024 * 1024, 16 * 1024 * 1024)
+            .unwrap();
         let bs_clone = budget_small.clone();
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
         let waiter = thread::spawn(move || {
@@ -1111,7 +1305,10 @@ fn security_bounds_quotes_budget_and_cli_regressions() {
             budget_small.wait_until_waiting(1, std::time::Duration::from_secs(2)),
             "second slab must wait while over-limit reservation is active"
         );
-        assert!(matches!(rx.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty)));
+        assert!(matches!(
+            rx.try_recv(),
+            Err(std::sync::mpsc::TryRecvError::Empty)
+        ));
         drop((g1, g2));
         assert!(
             rx.recv_timeout(std::time::Duration::from_secs(2))
@@ -1129,7 +1326,17 @@ fn security_bounds_quotes_budget_and_cli_regressions() {
         let qcomma = parse1("decompress file.sqz into \"report,\"");
         assert_eq!(qcomma, vec!["decompress", "file.sqz", "-o", "report,"]);
         let prec = parse1("compress ./report.bin to zstd into ./report.zst");
-        assert_eq!(prec, vec!["compress", "./report.bin", "-o", "./report.zst", "--codec", "zstd"]);
+        assert_eq!(
+            prec,
+            vec![
+                "compress",
+                "./report.bin",
+                "-o",
+                "./report.zst",
+                "--codec",
+                "zstd"
+            ]
+        );
 
         let ram_cwd = dir.join("nl_ram_cwd");
         fs::create_dir_all(ram_cwd.join("logs")).unwrap();
@@ -1167,7 +1374,8 @@ fn security_bounds_quotes_budget_and_cli_regressions() {
             zf.write_all(&14u32.to_le_bytes()).unwrap();
             zf.write_all(&1u32.to_le_bytes()).unwrap();
             zf.write_all(&[0u8]).unwrap();
-            zf.write_all(&ZSTD_SEEKABLE_FOOTER_MAGIC.to_le_bytes()).unwrap();
+            zf.write_all(&ZSTD_SEEKABLE_FOOTER_MAGIC.to_le_bytes())
+                .unwrap();
         }
         assert!(read_manifest(&mut fs::File::open(&zst_partial).unwrap()).is_err());
 
@@ -1202,7 +1410,10 @@ fn security_bounds_quotes_budget_and_cli_regressions() {
 
         let oob_orig_sqz = dir.join("oob_orig.sqz");
         write_orig_test_sqz(&oob_orig_sqz, 4); // orig_len = 5 > declared output size 4
-        let oob_err = format!("{:#}", read_manifest(&mut fs::File::open(&oob_orig_sqz).unwrap()).unwrap_err());
+        let oob_err = format!(
+            "{:#}",
+            read_manifest(&mut fs::File::open(&oob_orig_sqz).unwrap()).unwrap_err()
+        );
         assert!(
             oob_err.contains("exceeds declared output size"),
             "expected orig-range bounds error, got: {}",
@@ -1240,7 +1451,11 @@ fn security_bounds_quotes_budget_and_cli_regressions() {
                 )
                 .unwrap_err()
             );
-            assert!(err.contains("MiB cap"), "expected seek-table cap error, got: {}", err);
+            assert!(
+                err.contains("MiB cap"),
+                "expected seek-table cap error, got: {}",
+                err
+            );
         }
 
         // Excess decoder output rejected & wire LZ4 requires exact length even for orig_len == 0
@@ -1253,7 +1468,9 @@ fn security_bounds_quotes_budget_and_cli_regressions() {
         // Whitespace-only token, multiline NodeSpec, AEAD zeroed clear xxh3, fixed-level clamp, local-only schedule, file-as-dir conflict
         assert!(validate_token_security("        ").is_err());
         assert!(NodeSpec::parse("worker:7878:threads=8\nmem=2G").is_err());
-        let cfg_spec = NodeSpec::parse("worker:7878:threads=max,mem=2G").unwrap().to_config_line();
+        let cfg_spec = NodeSpec::parse("worker:7878:threads=max,mem=2G")
+            .unwrap()
+            .to_config_line();
         assert_eq!(NodeSpec::parse(&cfg_spec).unwrap().target, "worker:7878");
 
         let mut tx_aead = StreamCipher::new([0x42u8; 32], SecurityMode::Aead, 1, true);
@@ -1286,18 +1503,26 @@ fn security_bounds_quotes_budget_and_cli_regressions() {
             )
             .unwrap();
         let clear_hdr = FrameHeader::decode(wire_buf[..32].try_into().unwrap()).unwrap();
-        assert_eq!(clear_hdr.xxh3, 0, "AEAD header must keep cleartext xxh3 zeroed");
+        assert_eq!(
+            clear_hdr.xxh3, 0,
+            "AEAD header must keep cleartext xxh3 zeroed"
+        );
         let mut dec_buf = Vec::new();
         assert_eq!(
-            rx_aead.read_frame_into(&mut &wire_buf[..], &mut dec_buf, 64 * 1024).unwrap().msg_type,
+            rx_aead
+                .read_frame_into(&mut &wire_buf[..], &mut dec_buf, 64 * 1024)
+                .unwrap()
+                .msg_type,
             MsgType::AuthOk
         );
 
-        let (_, _, eff_fast, exp_fast, is_auto_fast) = crate::resolve_preset_codec("fast", None, Some(99)).unwrap();
+        let (_, _, eff_fast, exp_fast, is_auto_fast) =
+            crate::resolve_preset_codec("fast", None, Some(99)).unwrap();
         assert!(!is_auto_fast);
         assert_eq!(eff_fast, 22);
         assert_eq!(exp_fast, Some(22));
-        let (_, _, _, exp_small, is_auto_small) = crate::resolve_preset_codec("small", None, Some(99)).unwrap();
+        let (_, _, _, exp_small, is_auto_small) =
+            crate::resolve_preset_codec("small", None, Some(99)).unwrap();
         assert!(is_auto_small);
         assert_eq!(exp_small, Some(99));
 
@@ -1315,7 +1540,8 @@ fn security_bounds_quotes_budget_and_cli_regressions() {
             streams: None,
             local_threads: None,
         };
-        let loc_rc = crate::resolve_cluster_for_schedule(&ca_loc, 2, ScheduleMode::LocalOnly).unwrap();
+        let loc_rc =
+            crate::resolve_cluster_for_schedule(&ca_loc, 2, ScheduleMode::LocalOnly).unwrap();
         assert!(crate::require_token_if_remote(&loc_rc).is_ok());
         assert!(loc_rc.specs.iter().all(|s| s.is_local));
 
@@ -1323,10 +1549,24 @@ fn security_bounds_quotes_budget_and_cli_regressions() {
         fs::create_dir_all(&conflict_dir).unwrap();
         fs::write(conflict_dir.join("report"), b"existing").unwrap();
         let bad_tree = vec![
-            PackedFileEntry { rel_path: "report".into(), stream_offset: 0, size: 4, mtime_secs: 0, is_dir: false },
-            PackedFileEntry { rel_path: "report/part.txt".into(), stream_offset: 4, size: 4, mtime_secs: 0, is_dir: false },
+            PackedFileEntry {
+                rel_path: "report".into(),
+                stream_offset: 0,
+                size: 4,
+                mtime_secs: 0,
+                is_dir: false,
+            },
+            PackedFileEntry {
+                rel_path: "report/part.txt".into(),
+                stream_offset: 4,
+                size: 4,
+                mtime_secs: 0,
+                is_dir: false,
+            },
         ];
-        assert!(crate::archiver::MultiFileUnpacker::prepare(&conflict_dir, &bad_tree, 8, true).is_err());
+        assert!(
+            crate::archiver::MultiFileUnpacker::prepare(&conflict_dir, &bad_tree, 8, true).is_err()
+        );
         assert_eq!(fs::read(conflict_dir.join("report")).unwrap(), b"existing");
 
         // NL: local net-bench, invalid 0G RAM, and purpose 'to save space' vs extract destination
@@ -1348,12 +1588,20 @@ fn security_bounds_quotes_budget_and_cli_regressions() {
 
 #[test]
 fn test_pass6_audit_regressions() {
-    use crate::container::{CHUNK_FLAG_COMPRESSED, ChunkIndexEntry, PackedFileEntry, finalize_sqz, write_sqz_header_placeholder};
+    use crate::container::{
+        CHUNK_FLAG_COMPRESSED, ChunkIndexEntry, PackedFileEntry, finalize_sqz,
+        write_sqz_header_placeholder,
+    };
     let dir = temp_test_dir("pass6_audit");
 
     // [1] Oversized seek-table budget rejected before opening destination output
-    assert!(crate::container::validate_compress_chunk_budget(ContainerFormat::Sqz, 4_194_304).is_err());
-    assert!(crate::container::validate_compress_chunk_budget(ContainerFormat::ZstdSeekable, 5_000_000).is_err());
+    assert!(
+        crate::container::validate_compress_chunk_budget(ContainerFormat::Sqz, 4_194_304).is_err()
+    );
+    assert!(
+        crate::container::validate_compress_chunk_budget(ContainerFormat::ZstdSeekable, 5_000_000)
+            .is_err()
+    );
 
     // [3] Reject overlapping spans (covering full declared output) and disjoint gapped spans separately,
     //     while allowing shared compressed ranges (tested as positive control below)
@@ -1362,7 +1610,13 @@ fn test_pass6_audit_regressions() {
         use std::io::Write;
         let comp_a = compress_block(CodecId::Zstd, 3, b"abcdef").unwrap();
         let comp_b = compress_block(CodecId::Zstd, 3, b"efgh").unwrap();
-        let mut f = fs::OpenOptions::new().create(true).truncate(true).read(true).write(true).open(&bad_overlap_sqz).unwrap();
+        let mut f = fs::OpenOptions::new()
+            .create(true)
+            .truncate(true)
+            .read(true)
+            .write(true)
+            .open(&bad_overlap_sqz)
+            .unwrap();
         write_sqz_header_placeholder(&mut f).unwrap();
         f.write_all(&comp_a).unwrap();
         let comp_b_off = 80 + comp_a.len() as u64;
@@ -1401,7 +1655,13 @@ fn test_pass6_audit_regressions() {
         use std::io::Write;
         let comp_a = compress_block(CodecId::Zstd, 3, b"ab").unwrap();
         let comp_b = compress_block(CodecId::Zstd, 3, b"efgh").unwrap();
-        let mut f = fs::OpenOptions::new().create(true).truncate(true).read(true).write(true).open(&bad_gap_sqz).unwrap();
+        let mut f = fs::OpenOptions::new()
+            .create(true)
+            .truncate(true)
+            .read(true)
+            .write(true)
+            .open(&bad_gap_sqz)
+            .unwrap();
         write_sqz_header_placeholder(&mut f).unwrap();
         f.write_all(&comp_a).unwrap();
         let comp_b_off = 80 + comp_a.len() as u64;
@@ -1439,13 +1699,36 @@ fn test_pass6_audit_regressions() {
     let trie_dir = dir.join("trie_preflight");
     fs::create_dir_all(&trie_dir).unwrap();
     let rev_conflict = vec![
-        PackedFileEntry { rel_path: "a/b/c.txt".into(), stream_offset: 0, size: 4, mtime_secs: 0, is_dir: false },
-        PackedFileEntry { rel_path: "a/b".into(), stream_offset: 4, size: 4, mtime_secs: 0, is_dir: false },
+        PackedFileEntry {
+            rel_path: "a/b/c.txt".into(),
+            stream_offset: 0,
+            size: 4,
+            mtime_secs: 0,
+            is_dir: false,
+        },
+        PackedFileEntry {
+            rel_path: "a/b".into(),
+            stream_offset: 4,
+            size: 4,
+            mtime_secs: 0,
+            is_dir: false,
+        },
     ];
-    assert!(crate::archiver::MultiFileUnpacker::prepare(&trie_dir, &rev_conflict, 8, true).is_err());
-    let mut deep_rel = (0..120).map(|i| format!("d{}", i)).collect::<Vec<_>>().join("/");
+    assert!(
+        crate::archiver::MultiFileUnpacker::prepare(&trie_dir, &rev_conflict, 8, true).is_err()
+    );
+    let mut deep_rel = (0..120)
+        .map(|i| format!("d{}", i))
+        .collect::<Vec<_>>()
+        .join("/");
     deep_rel.push_str("/leaf.bin");
-    let deep_ok = vec![PackedFileEntry { rel_path: deep_rel, stream_offset: 0, size: 4, mtime_secs: 0, is_dir: false }];
+    let deep_ok = vec![PackedFileEntry {
+        rel_path: deep_rel,
+        stream_offset: 0,
+        size: 4,
+        mtime_secs: 0,
+        is_dir: false,
+    }];
     assert!(crate::archiver::MultiFileUnpacker::prepare(&trie_dir, &deep_ok, 4, true).is_ok());
 
     // [7] Symlink extract root refused before handle use (Unix)
@@ -1462,7 +1745,9 @@ fn test_pass6_audit_regressions() {
             mtime_secs: 0,
             is_dir: false,
         }];
-        assert!(crate::archiver::MultiFileUnpacker::prepare(&sym_root, &simple_entry, 5, true).is_err());
+        assert!(
+            crate::archiver::MultiFileUnpacker::prepare(&sym_root, &simple_entry, 5, true).is_err()
+        );
     }
 
     // [8] Short LZ4 payload vs declared/expected length rejected by wire_expand_lz4
@@ -1500,7 +1785,10 @@ fn test_pass6_audit_regressions() {
         );
         let weird_arc = std::path::Path::new(std::ffi::OsStr::from_bytes(b"bad_\xff_src.bin.zst"));
         assert_eq!(
-            crate::default_extract_output(weird_arc, false).unwrap().as_os_str().as_bytes(),
+            crate::default_extract_output(weird_arc, false)
+                .unwrap()
+                .as_os_str()
+                .as_bytes(),
             b"bad_\xff_src.bin"
         );
     }
@@ -1575,9 +1863,7 @@ fn test_pass6_audit_regressions() {
 
 #[test]
 fn test_pass7_audit_regressions() {
-    use crate::container::{
-        ChunkIndexEntry, MAX_ZST_SEEKABLE_DECODE_BYTES, PackedFileEntry,
-    };
+    use crate::container::{ChunkIndexEntry, MAX_ZST_SEEKABLE_DECODE_BYTES, PackedFileEntry};
     use std::io::Write as _;
 
     let dir = temp_test_dir("pass7_audit");
@@ -1604,7 +1890,12 @@ fn test_pass7_audit_regressions() {
             }
         };
         let mut src_128m = vec![0u8; TOTAL_128M];
-        for (idx, blk) in src_128m.as_chunks_mut::<CHUNK_64K>().0.iter_mut().enumerate() {
+        for (idx, blk) in src_128m
+            .as_chunks_mut::<CHUNK_64K>()
+            .0
+            .iter_mut()
+            .enumerate()
+        {
             fill_chunk(idx as u32, blk);
         }
         let zst_frame = compress_block(CodecId::Zstd, 1, &src_128m).unwrap();
@@ -1652,7 +1943,11 @@ fn test_pass7_audit_regressions() {
         for idx in 0..(TOTAL_128M / CHUNK_64K) {
             out_f.read_exact(&mut got_chunk).unwrap();
             fill_chunk(idx as u32, &mut exp_chunk);
-            assert_eq!(got_chunk, exp_chunk, "decoded 128 MiB chunk {} mismatch", idx);
+            assert_eq!(
+                got_chunk, exp_chunk,
+                "decoded 128 MiB chunk {} mismatch",
+                idx
+            );
         }
         let _ = fs::remove_file(&out_128m);
     }
@@ -1673,12 +1968,16 @@ fn test_pass7_audit_regressions() {
             mtime_secs: 0,
             is_dir: false,
         }];
-        let mut unpacker = crate::archiver::MultiFileUnpacker::prepare(&ow_dir, &entry, 14, true).unwrap();
+        let mut unpacker =
+            crate::archiver::MultiFileUnpacker::prepare(&ow_dir, &entry, 14, true).unwrap();
         unpacker.write_slab(0, b"new_top_secret").unwrap();
         assert_eq!(fs::read(&secret_file).unwrap(), b"old_top_secret");
         unpacker.commit().unwrap();
         let mode = fs::metadata(&secret_file).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o600, "overwrite MUST preserve 0600 permissions instead of widening");
+        assert_eq!(
+            mode, 0o600,
+            "overwrite MUST preserve 0600 permissions instead of widening"
+        );
         assert_eq!(fs::read(&secret_file).unwrap(), b"new_top_secret");
     }
 
@@ -1686,11 +1985,19 @@ fn test_pass7_audit_regressions() {
     let z_l1_small = crate::codec::codec_encode_working_mem(CodecId::Zstd, 1, 64 * 1024);
     let z_l22_big = crate::codec::codec_encode_working_mem(CodecId::Zstd, 22, 8 * 1024 * 1024);
     assert!(z_l1_small > 0, "Zstd L1 working memory must be non-zero");
-    assert!(z_l22_big > z_l1_small, "Zstd L22 8 MiB working memory ({}) must exceed L1 64 KiB ({})", z_l22_big, z_l1_small);
+    assert!(
+        z_l22_big > z_l1_small,
+        "Zstd L22 8 MiB working memory ({}) must exceed L1 64 KiB ({})",
+        z_l22_big,
+        z_l1_small
+    );
     {
         // Encode a 1.5 MiB L19 slab (allocating >4 MiB LDM/WindowLog(25) CCtx workspace) and verify TLS CCtx shrinks back <= 4 MiB
         let big_slab = vec![b'Z'; 1_536 * 1024];
-        assert!(crate::codec::codec_encode_working_mem(CodecId::Zstd, 19, big_slab.len()) > 4 * 1024 * 1024);
+        assert!(
+            crate::codec::codec_encode_working_mem(CodecId::Zstd, 19, big_slab.len())
+                > 4 * 1024 * 1024
+        );
         let _ = compress_block(CodecId::Zstd, 19, &big_slab).unwrap();
         let retained = crate::codec::tls_zstd_cctx_sizeof();
         assert!(
@@ -1707,8 +2014,20 @@ fn test_pass7_audit_regressions() {
         fs::write(rb_dir.join("b.txt"), b"keep_existing_b").unwrap();
         fs::create_dir_all(rb_dir.join("blocking_dir")).unwrap();
         let implicit_ents = vec![
-            PackedFileEntry { rel_path: "sub/a.txt".into(), stream_offset: 0, size: 5, mtime_secs: 0, is_dir: false },
-            PackedFileEntry { rel_path: "b.txt".into(), stream_offset: 5, size: 5, mtime_secs: 0, is_dir: false },
+            PackedFileEntry {
+                rel_path: "sub/a.txt".into(),
+                stream_offset: 0,
+                size: 5,
+                mtime_secs: 0,
+                is_dir: false,
+            },
+            PackedFileEntry {
+                rel_path: "b.txt".into(),
+                stream_offset: 5,
+                size: 5,
+                mtime_secs: 0,
+                is_dir: false,
+            },
         ];
         let imp_err = format!(
             "{:#}",
@@ -1716,19 +2035,49 @@ fn test_pass7_audit_regressions() {
                 .err()
                 .expect("implicit unpack must fail atomically on existing dest_root")
         );
-        assert!(imp_err.contains("refusing to extract into existing"), "unexpected err: {}", imp_err);
+        assert!(
+            imp_err.contains("refusing to extract into existing"),
+            "unexpected err: {}",
+            imp_err
+        );
         assert!(!rb_dir.join("sub/a.txt").exists());
 
         // Mid-prepare failure with allow_overwrite=true (entry 1 creates new sub/a.txt, entry 2 stages overwrite of b.txt,
         // entry 3 collides with existing directory `blocking_dir`) rolls back everything and leaves b.txt intact!
         let ow_fail_ents = vec![
-            PackedFileEntry { rel_path: "sub/a.txt".into(), stream_offset: 0, size: 5, mtime_secs: 0, is_dir: false },
-            PackedFileEntry { rel_path: "b.txt".into(), stream_offset: 5, size: 5, mtime_secs: 0, is_dir: false },
-            PackedFileEntry { rel_path: "blocking_dir".into(), stream_offset: 10, size: 5, mtime_secs: 0, is_dir: false },
+            PackedFileEntry {
+                rel_path: "sub/a.txt".into(),
+                stream_offset: 0,
+                size: 5,
+                mtime_secs: 0,
+                is_dir: false,
+            },
+            PackedFileEntry {
+                rel_path: "b.txt".into(),
+                stream_offset: 5,
+                size: 5,
+                mtime_secs: 0,
+                is_dir: false,
+            },
+            PackedFileEntry {
+                rel_path: "blocking_dir".into(),
+                stream_offset: 10,
+                size: 5,
+                mtime_secs: 0,
+                is_dir: false,
+            },
         ];
-        assert!(crate::archiver::MultiFileUnpacker::prepare(&rb_dir, &ow_fail_ents, 15, true).is_err());
-        assert!(!rb_dir.join("sub/a.txt").exists(), "newly created a.txt MUST be rolled back on prepare failure");
-        assert!(!rb_dir.join("sub").exists(), "newly created empty dir MUST be rolled back on failure");
+        assert!(
+            crate::archiver::MultiFileUnpacker::prepare(&rb_dir, &ow_fail_ents, 15, true).is_err()
+        );
+        assert!(
+            !rb_dir.join("sub/a.txt").exists(),
+            "newly created a.txt MUST be rolled back on prepare failure"
+        );
+        assert!(
+            !rb_dir.join("sub").exists(),
+            "newly created empty dir MUST be rolled back on failure"
+        );
         assert_eq!(
             fs::read(rb_dir.join("b.txt")).unwrap(),
             b"keep_existing_b",
@@ -1738,14 +2087,25 @@ fn test_pass7_audit_regressions() {
         let leftovers: Vec<_> = fs::read_dir(&rb_dir)
             .unwrap()
             .filter_map(|e| e.ok())
-            .filter(|e| e.file_name().to_string_lossy().starts_with(".cg_unpack_tmp_"))
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with(".cg_unpack_tmp_")
+            })
             .collect();
-        assert!(leftovers.is_empty(), "staged temp files must be cleaned on prepare failure");
+        assert!(
+            leftovers.is_empty(),
+            "staged temp files must be cleaned on prepare failure"
+        );
     }
 
     // [10] Worker hard memory budget rejects jobs larger than worker's max_bytes
-    assert!(crate::worker::check_worker_hard_mem_budget(128 * 1024 * 1024, 64 * 1024 * 1024).is_err());
-    assert!(crate::worker::check_worker_hard_mem_budget(32 * 1024 * 1024, 64 * 1024 * 1024).is_ok());
+    assert!(
+        crate::worker::check_worker_hard_mem_budget(128 * 1024 * 1024, 64 * 1024 * 1024).is_err()
+    );
+    assert!(
+        crate::worker::check_worker_hard_mem_budget(32 * 1024 * 1024, 64 * 1024 * 1024).is_ok()
+    );
 
     // [11] Checked integer parse_size allows usize::MAX and rejects usize::MAX + 1 cleanly
     let max_b = format!("{}B", usize::MAX);
@@ -1763,24 +2123,37 @@ fn test_pass7_audit_regressions() {
     }
 
     // [14][16][17] NL extraction trailing `local`, operand vs `output` cue & `output to`, + typographic apostrophe PowerShell
-    let ext_local = crate::nl::parse_natural_tokens_in_dir(&["extract backup.sqz to local".into()], &dir).unwrap();
+    let ext_local =
+        crate::nl::parse_natural_tokens_in_dir(&["extract backup.sqz to local".into()], &dir)
+            .unwrap();
     assert_eq!(ext_local, vec!["unpack", "backup.sqz", "-o", "local"]);
-    let comp_purpose = crate::nl::parse_natural_tokens_in_dir(&["compress report.bin to save space".into()], &dir).unwrap();
+    let comp_purpose =
+        crate::nl::parse_natural_tokens_in_dir(&["compress report.bin to save space".into()], &dir)
+            .unwrap();
     assert_eq!(comp_purpose, vec!["compress", "report.bin"]);
 
     let cue_dir = dir.join("nl_output_file");
     fs::create_dir_all(&cue_dir).unwrap();
     fs::write(cue_dir.join("output"), b"payload").unwrap();
-    let comp_out_file = crate::nl::parse_natural_tokens_in_dir(&["compress output locally".into()], &cue_dir).unwrap();
+    let comp_out_file =
+        crate::nl::parse_natural_tokens_in_dir(&["compress output locally".into()], &cue_dir)
+            .unwrap();
     assert!(!comp_out_file.contains(&"-o".to_string()));
     assert!(comp_out_file.contains(&"output".to_string()));
     assert!(comp_out_file.contains(&"--local".to_string()));
 
-    let out_to = parse_natural_tokens(&["compress ./report.bin and output to ./backup.sqz".into()]).unwrap();
-    assert_eq!(out_to, vec!["compress", "./report.bin", "-o", "./backup.sqz"]);
+    let out_to =
+        parse_natural_tokens(&["compress ./report.bin and output to ./backup.sqz".into()]).unwrap();
+    assert_eq!(
+        out_to,
+        vec!["compress", "./report.bin", "-o", "./backup.sqz"]
+    );
 
     assert_eq!(
-        crate::nl::format_resolved_command_powershell(&["compress".into(), "O\u{2019}Neil.bin".into()]),
+        crate::nl::format_resolved_command_powershell(&[
+            "compress".into(),
+            "O\u{2019}Neil.bin".into()
+        ]),
         "compress 'O\u{2019}\u{2019}Neil.bin'"
     );
     assert_eq!(
@@ -1797,7 +2170,9 @@ fn test_pass7_audit_regressions() {
 #[test]
 fn test_pass8_audit_regressions() {
     use crate::codec::{codec_compress_output_bound, codec_encode_working_mem};
-    use crate::container::{CHUNK_FLAG_DEDUP_REF, SQZ_FOOTER_MAGIC, SQZ_HEADER_LEN, SQZ_HEADER_MAGIC};
+    use crate::container::{
+        CHUNK_FLAG_DEDUP_REF, SQZ_FOOTER_MAGIC, SQZ_HEADER_LEN, SQZ_HEADER_MAGIC,
+    };
     use crate::resource::{MAX_CLUSTER_CONFIG_BYTES, format_init_guidance, run_init_wizard};
     use crate::worker::compute_worker_job_budget_bytes;
     use std::io::Write as _;
@@ -2024,7 +2399,8 @@ fn test_pass8_audit_regressions() {
             is_dir: false,
         }];
         {
-            let unpacker = crate::archiver::MultiFileUnpacker::prepare(&stage_dir, &ents, 13, true).unwrap();
+            let unpacker =
+                crate::archiver::MultiFileUnpacker::prepare(&stage_dir, &ents, 13, true).unwrap();
             unpacker.write_slab(0, b"CORRUPT_SLABS").unwrap();
             // Drop without commit() (simulating integrity failure during extraction)
         }
@@ -2032,7 +2408,11 @@ fn test_pass8_audit_regressions() {
         let leftovers: Vec<_> = fs::read_dir(&stage_dir)
             .unwrap()
             .filter_map(|e| e.ok())
-            .filter(|e| e.file_name().to_string_lossy().starts_with(".cg_unpack_tmp_"))
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with(".cg_unpack_tmp_")
+            })
             .collect();
         assert!(leftovers.is_empty());
     }
@@ -2080,8 +2460,14 @@ fn test_pass8_audit_regressions() {
             false,
             false,
         );
-        assert!(!auth_only_msg.contains("0.0.0.0"), "auth-only must never print 0.0.0.0 wildcard");
-        assert!(!auth_only_msg.contains("[::]"), "auth-only must never print [::] wildcard");
+        assert!(
+            !auth_only_msg.contains("0.0.0.0"),
+            "auth-only must never print 0.0.0.0 wildcard"
+        );
+        assert!(
+            !auth_only_msg.contains("[::]"),
+            "auth-only must never print [::] wildcard"
+        );
         assert!(auth_only_msg.contains("<YOUR_VPN_IP>:7878"));
         assert!(auth_only_msg.contains("[<YOUR_VPN_IPV6>]:7879"));
         assert!(auth_only_msg.contains("<YOUR_VPN_ADDR>:7880"));
@@ -2099,7 +2485,10 @@ fn test_pass8_audit_regressions() {
 
         let aead_msg = format_init_guidance(
             conf_path,
-            &[(RemoteBindFamily::Ipv4, "7878".into()), (RemoteBindFamily::Ipv6, "7879".into())],
+            &[
+                (RemoteBindFamily::Ipv4, "7878".into()),
+                (RemoteBindFamily::Ipv6, "7879".into()),
+            ],
             SecurityMode::Aead,
             true,
             false,
@@ -2107,7 +2496,11 @@ fn test_pass8_audit_regressions() {
             true,
         );
         assert!(aead_msg.contains("0.0.0.0:7878"));
-        assert!(aead_msg.contains("'[::]:7879'"), "IPv6 bind arg must be shell-quoted for zsh NOMATCH safety, got:\n{}", aead_msg);
+        assert!(
+            aead_msg.contains("'[::]:7879'"),
+            "IPv6 bind arg must be shell-quoted for zsh NOMATCH safety, got:\n{}",
+            aead_msg
+        );
         assert!(
             aead_msg.contains("Stop any already-running `crushgrid worker`"),
             "init --force overwrite must tell operators to stop already-running workers, got:\n{}",
@@ -2226,7 +2619,11 @@ fn test_pass8_audit_regressions() {
         let partial_arc = dir.join("partial_ok.sqz");
         fs::write(&shrink_src, vec![0x42u8; 96 * 1024]).unwrap();
         let local_only = probe_nodes(&[NodeSpec::local_default()], "", SecurityMode::Aead);
-        fn mk_params<'a>(src: &'a Path, out: &'a Path, nodes: &'a [crate::resource::ProbedNode]) -> CompressParams<'a> {
+        fn mk_params<'a>(
+            src: &'a Path,
+            out: &'a Path,
+            nodes: &'a [crate::resource::ProbedNode],
+        ) -> CompressParams<'a> {
             CompressParams {
                 input_path: src,
                 output_path: out,
@@ -2289,8 +2686,10 @@ fn test_pass9_audit_regressions() {
         let mut frame_bytes = Vec::new();
         {
             let mut cctx = zstd_safe::CCtx::create();
-            cctx.set_parameter(zstd_safe::CParameter::CompressionLevel(1)).unwrap();
-            cctx.set_pledged_src_size(Some(target_decomp_len as u64)).unwrap();
+            cctx.set_parameter(zstd_safe::CParameter::CompressionLevel(1))
+                .unwrap();
+            cctx.set_pledged_src_size(Some(target_decomp_len as u64))
+                .unwrap();
             let zero_chunk = vec![0u8; 1024 * 1024];
             let mut out_chunk = vec![0u8; 64 * 1024];
             for _ in 0..128 {
@@ -2333,14 +2732,19 @@ fn test_pass9_audit_regressions() {
         f.write_all(&0x184D_2A5Eu32.to_le_bytes()).unwrap();
         f.write_all(&17u32.to_le_bytes()).unwrap();
         // Entry: exact compressed length + exact decoded length (128 MiB + 1 > 128 MiB limit)
-        f.write_all(&(frame_bytes.len() as u32).to_le_bytes()).unwrap();
-        f.write_all(&(target_decomp_len as u32).to_le_bytes()).unwrap();
+        f.write_all(&(frame_bytes.len() as u32).to_le_bytes())
+            .unwrap();
+        f.write_all(&(target_decomp_len as u32).to_le_bytes())
+            .unwrap();
         // Footer: num_frames=1, flags=0, magic=0x8F92EAB1
         f.write_all(&1u32.to_le_bytes()).unwrap();
         f.write_all(&[0u8]).unwrap();
         f.write_all(&0x8F92_EAB1u32.to_le_bytes()).unwrap();
         drop(f);
-        let err = format!("{:#}", read_manifest(&mut fs::File::open(&oversized_zst).unwrap()).unwrap_err());
+        let err = format!(
+            "{:#}",
+            read_manifest(&mut fs::File::open(&oversized_zst).unwrap()).unwrap_err()
+        );
         assert!(
             err.contains("unsupported .zst seekable frame") && !err.contains("corrupted"),
             "expected unsupported frame size error (not corrupted), got: {}",
@@ -2408,7 +2812,8 @@ fn test_pass9_audit_regressions() {
         .unwrap();
         // Start a remote worker, probe it, then stop AND join it so its listener is guaranteed dropped
         // before decompressing an all-Raw archive (needs zero remote tasks).
-        let (addr, stop, worker_handle) = crate::worker::spawn_test_worker(tok.to_string(), 2, 256 * 1024 * 1024);
+        let (addr, stop, worker_handle) =
+            crate::worker::spawn_test_worker(tok.to_string(), 2, 256 * 1024 * 1024);
         let spec = NodeSpec::parse(&format!("{}:threads=2,streams=1", addr)).unwrap();
         let probed = probe_nodes(&[spec], tok, SecurityMode::Aead);
         assert!(probed[0].reachable);
@@ -2447,20 +2852,32 @@ fn test_pass9_audit_regressions() {
             is_dir: false,
         }];
         {
-            let unpacker = crate::archiver::MultiFileUnpacker::prepare(&fresh_root, &ents, 5, true).unwrap();
+            let unpacker =
+                crate::archiver::MultiFileUnpacker::prepare(&fresh_root, &ents, 5, true).unwrap();
             unpacker.write_slab(0, b"hello").unwrap();
             // Drop without commit -> rollback must remove file, sub/, AND fresh_root itself
         }
-        assert!(!fresh_root.exists(), "newly created explicit dest_root must be removed on rollback");
+        assert!(
+            !fresh_root.exists(),
+            "newly created explicit dest_root must be removed on rollback"
+        );
 
         let existing_root = dir.join("existing_explicit_root");
         fs::create_dir_all(&existing_root).unwrap();
         {
-            let unpacker = crate::archiver::MultiFileUnpacker::prepare(&existing_root, &ents, 5, true).unwrap();
+            let unpacker =
+                crate::archiver::MultiFileUnpacker::prepare(&existing_root, &ents, 5, true)
+                    .unwrap();
             unpacker.write_slab(0, b"hello").unwrap();
         }
-        assert!(existing_root.exists(), "pre-existing dest_root must be preserved on rollback");
-        assert!(!existing_root.join("sub").exists(), "newly created subdirs inside pre-existing root must still roll back");
+        assert!(
+            existing_root.exists(),
+            "pre-existing dest_root must be preserved on rollback"
+        );
+        assert!(
+            !existing_root.join("sub").exists(),
+            "newly created subdirs inside pre-existing root must still roll back"
+        );
     }
 
     // [#5][#7][#8][#10] Unix: mode-0444 overwrite past fd_budget (ReopenComps), rollback identity check,
@@ -2482,13 +2899,18 @@ fn test_pass9_audit_regressions() {
             mtime_secs: 0,
             is_dir: false,
         }];
-        let mut ro_unpacker =
-            crate::archiver::MultiFileUnpacker::prepare_with_fd_budget(&ro_dir, &ro_ents, 8, true, 0).unwrap();
+        let mut ro_unpacker = crate::archiver::MultiFileUnpacker::prepare_with_fd_budget(
+            &ro_dir, &ro_ents, 8, true, 0,
+        )
+        .unwrap();
         ro_unpacker.write_slab(0, b"NEW_DATA").unwrap();
         ro_unpacker.commit().unwrap();
         assert_eq!(fs::read(&ro_target).unwrap(), b"NEW_DATA");
         let mode = fs::metadata(&ro_target).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o444, "readonly target mode 0444 must be restored after ReopenComps commit");
+        assert_eq!(
+            mode, 0o444,
+            "readonly target mode 0444 must be restored after ReopenComps commit"
+        );
         let _ = fs::set_permissions(&ro_target, fs::Permissions::from_mode(0o600));
 
         // [#10] Multi-file overwrite commit rolls back already-published file A when file B fails identity verification
@@ -2515,7 +2937,9 @@ fn test_pass9_audit_regressions() {
             },
         ];
         {
-            let mut u = crate::archiver::MultiFileUnpacker::prepare(&atomic_dir, &multi_ents, 12, true).unwrap();
+            let mut u =
+                crate::archiver::MultiFileUnpacker::prepare(&atomic_dir, &multi_ents, 12, true)
+                    .unwrap();
             u.write_slab(0, b"NEW__ANEW__B").unwrap();
             // Replace b.txt with a brand-new inode before commit so file B fails identity verification
             let fb_new = atomic_dir.join("b_replaced.txt");
@@ -2528,8 +2952,16 @@ fn test_pass9_audit_regressions() {
                 err
             );
         }
-        assert_eq!(fs::read(&fa).unwrap(), b"ORIG_A", "file A must be rolled back to ORIG_A when file B fails commit");
-        assert_eq!(fs::read(&fb).unwrap(), b"EXT__B", "externally replaced file B must remain untouched");
+        assert_eq!(
+            fs::read(&fa).unwrap(),
+            b"ORIG_A",
+            "file A must be rolled back to ORIG_A when file B fails commit"
+        );
+        assert_eq!(
+            fs::read(&fb).unwrap(),
+            b"EXT__B",
+            "externally replaced file B must remain untouched"
+        );
 
         // [#7] Rollback must NOT unlink an owned staging inode if it was externally replaced with a different inode
         let rb_dir = dir.join("rollback_inode_check");
@@ -2542,7 +2974,8 @@ fn test_pass9_audit_regressions() {
             is_dir: false,
         }];
         let stage_path = {
-            let u = crate::archiver::MultiFileUnpacker::prepare(&rb_dir, &rb_ents, 5, true).unwrap();
+            let u =
+                crate::archiver::MultiFileUnpacker::prepare(&rb_dir, &rb_ents, 5, true).unwrap();
             u.write_slab(0, b"FIRST").unwrap();
             let stage_entry = fs::read_dir(&rb_dir)
                 .unwrap()
@@ -2614,17 +3047,37 @@ fn test_pass9_audit_regressions() {
     // [#15] load_cluster_file (format v2) rejects unterminated quoted values and trailing junk after closing quotes
     {
         let bad_unterm = dir.join("bad_unterm.conf");
-        fs::write(&bad_unterm, "# crushgrid-config-format: 2\nnode = local:threads=2\ntoken = \"secret # prod\n").unwrap();
+        fs::write(
+            &bad_unterm,
+            "# crushgrid-config-format: 2\nnode = local:threads=2\ntoken = \"secret # prod\n",
+        )
+        .unwrap();
         let err1 = format!("{:#}", load_cluster_file(&bad_unterm).unwrap_err());
-        assert!(err1.contains("unterminated double-quoted value") && err1.contains("line 3"), "got: {}", err1);
+        assert!(
+            err1.contains("unterminated double-quoted value") && err1.contains("line 3"),
+            "got: {}",
+            err1
+        );
 
         let bad_trail = dir.join("bad_trail.conf");
-        fs::write(&bad_trail, "# crushgrid-config-format: 2\nnode = local:threads=2\ntoken = \"secret\" junk\n").unwrap();
+        fs::write(
+            &bad_trail,
+            "# crushgrid-config-format: 2\nnode = local:threads=2\ntoken = \"secret\" junk\n",
+        )
+        .unwrap();
         let err2 = format!("{:#}", load_cluster_file(&bad_trail).unwrap_err());
-        assert!(err2.contains("unexpected trailing characters") && err2.contains("line 3"), "got: {}", err2);
+        assert!(
+            err2.contains("unexpected trailing characters") && err2.contains("line 3"),
+            "got: {}",
+            err2
+        );
 
         let ok_quoted = dir.join("ok_quoted.conf");
-        fs::write(&ok_quoted, "node = local:threads=2\ntoken = \"secret # prod\" # inline comment\n").unwrap();
+        fs::write(
+            &ok_quoted,
+            "node = local:threads=2\ntoken = \"secret # prod\" # inline comment\n",
+        )
+        .unwrap();
         let cfg = load_cluster_file(&ok_quoted).unwrap();
         assert_eq!(cfg.token.as_deref(), Some("secret # prod"));
     }
@@ -2654,7 +3107,8 @@ fn test_pass10_audit_regressions() {
             is_dir: false,
         }];
         {
-            let mut u = crate::archiver::MultiFileUnpacker::prepare(&perm_dir, &ents, 10, true).unwrap();
+            let mut u =
+                crate::archiver::MultiFileUnpacker::prepare(&perm_dir, &ents, 10, true).unwrap();
             u.write_slab(0, b"NEW_SECRET").unwrap();
             // Owner tightens permissions on same inode during extraction
             fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
@@ -2666,7 +3120,10 @@ fn test_pass10_audit_regressions() {
             );
         }
         assert_eq!(fs::read(&target).unwrap(), b"OLD_SECRET");
-        assert_eq!(fs::metadata(&target).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            fs::metadata(&target).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
 
         // [#3] Controlled publish-phase failure on file B AFTER file A has already been published rolls A back to ORIG_A
         let pub_rb_dir = dir.join("publish_phase_rollback");
@@ -2693,14 +3150,35 @@ fn test_pass10_audit_regressions() {
             },
         ];
         {
-            let mut u = crate::archiver::MultiFileUnpacker::prepare(&pub_rb_dir, &multi_ents, 12, true).unwrap();
+            let mut u =
+                crate::archiver::MultiFileUnpacker::prepare(&pub_rb_dir, &multi_ents, 12, true)
+                    .unwrap();
             u.write_slab(0, b"NEW__ANEW__B").unwrap();
-            let err = format!("{:#}", u.commit_with_fail_on_publish_index(Some(1)).unwrap_err());
-            assert!(err.contains("injected publish failure"), "unexpected err: {}", err);
+            let err = format!(
+                "{:#}",
+                u.commit_with_fail_on_publish_index(Some(1)).unwrap_err()
+            );
+            assert!(
+                err.contains("injected publish failure"),
+                "unexpected err: {}",
+                err
+            );
         }
-        assert_eq!(fs::read(&fa).unwrap(), b"ORIG_A", "publish-phase rollback must restore file A");
-        assert_eq!(fs::metadata(&fa).unwrap().ino(), orig_a_ino, "file A original inode must be restored");
-        assert_eq!(fs::read(&fb).unwrap(), b"ORIG_B", "file B must remain untouched");
+        assert_eq!(
+            fs::read(&fa).unwrap(),
+            b"ORIG_A",
+            "publish-phase rollback must restore file A"
+        );
+        assert_eq!(
+            fs::metadata(&fa).unwrap().ino(),
+            orig_a_ino,
+            "file A original inode must be restored"
+        );
+        assert_eq!(
+            fs::read(&fb).unwrap(),
+            b"ORIG_B",
+            "file B must remain untouched"
+        );
 
         // [#6] Rollback MUST NOT remove a created directory or newly created root if externally replaced by a different dir inode
         let dir_id_root = dir.join("dir_id_rollback");
@@ -2712,7 +3190,8 @@ fn test_pass10_audit_regressions() {
             is_dir: false,
         }];
         {
-            let u = crate::archiver::MultiFileUnpacker::prepare(&dir_id_root, &sub_ents, 4, true).unwrap();
+            let u = crate::archiver::MultiFileUnpacker::prepare(&dir_id_root, &sub_ents, 4, true)
+                .unwrap();
             u.write_slab(0, b"DATA").unwrap();
             // Create a sibling directory WHILE `sub` still exists so it is guaranteed a distinct inode,
             // verify distinct identities, then remove original `sub` and move the sibling into place.
@@ -2733,7 +3212,10 @@ fn test_pass10_audit_regressions() {
             dir_id_root.join("sub").is_dir(),
             "externally replaced directory inode must NOT be removed by rollback"
         );
-        assert!(dir_id_root.is_dir(), "parent root containing externally replaced subdir must stay intact");
+        assert!(
+            dir_id_root.is_dir(),
+            "parent root containing externally replaced subdir must stay intact"
+        );
 
         // [#9] Unix commit across many distinct subdirectories stays within fd_budget = 1 via bounded reopening
         let fd_dir = dir.join("bounded_commit_fds");
@@ -2753,8 +3235,10 @@ fn test_pass10_audit_regressions() {
             });
             off += 4;
         }
-        let mut u_fd =
-            crate::archiver::MultiFileUnpacker::prepare_with_fd_budget(&fd_dir, &fd_ents, off, true, 1).unwrap();
+        let mut u_fd = crate::archiver::MultiFileUnpacker::prepare_with_fd_budget(
+            &fd_dir, &fd_ents, off, true, 1,
+        )
+        .unwrap();
         let new_stream = b"NEW!".repeat(12);
         u_fd.write_slab(0, &new_stream).unwrap();
         u_fd.commit().unwrap();
@@ -2764,7 +3248,10 @@ fn test_pass10_audit_regressions() {
             u_fd.last_commit_peak_parent_dirs()
         );
         for i in 0..12 {
-            assert_eq!(fs::read(fd_dir.join(format!("d{}/f.bin", i))).unwrap(), b"NEW!");
+            assert_eq!(
+                fs::read(fd_dir.join(format!("d{}/f.bin", i))).unwrap(),
+                b"NEW!"
+            );
         }
     }
 
@@ -2833,8 +3320,13 @@ fn test_pass10_audit_regressions() {
         use crate::pool::ByteBudget;
         let b = ByteBudget::new(100);
         let g1 = b.acquire(70).unwrap();
-        assert!(b.try_acquire(40).is_none(), "try_acquire must refuse when used+need > max_bytes");
-        let g2 = b.try_acquire(30).expect("try_acquire must succeed when fitting exactly");
+        assert!(
+            b.try_acquire(40).is_none(),
+            "try_acquire must refuse when used+need > max_bytes"
+        );
+        let g2 = b
+            .try_acquire(30)
+            .expect("try_acquire must succeed when fitting exactly");
         assert!(b.try_acquire(1).is_none());
         drop(g1);
         drop(g2);
@@ -2894,7 +3386,11 @@ fn test_pass10_audit_regressions() {
             })
             .unwrap_err()
         );
-        assert!(err.contains("BLAKE3 mismatch"), "expected BLAKE3 mismatch, got: {}", err);
+        assert!(
+            err.contains("BLAKE3 mismatch"),
+            "expected BLAKE3 mismatch, got: {}",
+            err
+        );
         assert_eq!(
             fs::read(&dst).unwrap(),
             b"KEEP_EXISTING_TARGET",
@@ -2923,7 +3419,9 @@ fn test_pass10_audit_regressions() {
             let (mut s, _) = listener.accept().unwrap();
             let (mut cipher, _, _, _) = server_handshake(&mut s, tok, false, &caps).unwrap();
             let mut req_buf = Vec::new();
-            let hdr = cipher.read_frame_into(&mut s, &mut req_buf, 1024 * 1024).unwrap();
+            let hdr = cipher
+                .read_frame_into(&mut s, &mut req_buf, 1024 * 1024)
+                .unwrap();
             assert_eq!(hdr.msg_type, crate::protocol::MsgType::ProbeReq);
             saw_probe_req_srv.store(true, std::sync::atomic::Ordering::Release);
             // Hold connection open without answering ProbeReq until test finishes
@@ -2944,7 +3442,10 @@ fn test_pass10_audit_regressions() {
             saw_probe_req.load(std::sync::atomic::Ordering::Acquire),
             "mock server must complete handshake and receive ProbeReq before stalling"
         );
-        assert!(!probed.reachable, "stalled post-handshake probe must return unreachable");
+        assert!(
+            !probed.reachable,
+            "stalled post-handshake probe must return unreachable"
+        );
         assert!(
             elapsed < std::time::Duration::from_secs(3),
             "post-handshake probe deadline must expire promptly (took {:?})",
@@ -2955,7 +3456,8 @@ fn test_pass10_audit_regressions() {
     // [#17] Remote worker with default max_frame_bytes admits seekable .zst frame > 64 MiB (e.g. 66 MiB decoded)
     {
         let tok = "Pass10ZstSeekable66MToken!";
-        let (addr, stop, wh) = crate::worker::spawn_test_worker(tok.to_string(), 2, 512 * 1024 * 1024);
+        let (addr, stop, wh) =
+            crate::worker::spawn_test_worker(tok.to_string(), 2, 512 * 1024 * 1024);
         let spec = NodeSpec::parse(&format!("{}:threads=2,streams=1", addr)).unwrap();
         let probed = probe_nodes(&[spec], tok, SecurityMode::Aead);
         assert!(probed[0].reachable);
@@ -2970,13 +3472,17 @@ fn test_pass10_audit_regressions() {
             f.write_all(&zst_frame).unwrap();
             f.write_all(&0x184D_2A5Eu32.to_le_bytes()).unwrap();
             f.write_all(&17u32.to_le_bytes()).unwrap();
-            f.write_all(&(zst_frame.len() as u32).to_le_bytes()).unwrap();
+            f.write_all(&(zst_frame.len() as u32).to_le_bytes())
+                .unwrap();
             f.write_all(&(SIZE_66M as u32).to_le_bytes()).unwrap();
             f.write_all(&1u32.to_le_bytes()).unwrap();
             f.write_all(&[0u8]).unwrap();
             f.write_all(&0x8F92_EAB1u32.to_le_bytes()).unwrap();
         }
-        for wc in [crate::protocol::WireCodec::Lz4, crate::protocol::WireCodec::Zstd1] {
+        for wc in [
+            crate::protocol::WireCodec::Lz4,
+            crate::protocol::WireCodec::Zstd1,
+        ] {
             run_decompress(DecompressParams {
                 input_path: &zst_66m,
                 output_path: &out_66m,
@@ -3024,18 +3530,14 @@ fn test_pass10_audit_regressions() {
         fs::write(nl_dir.join("report"), b"r").unwrap();
         fs::write(nl_dir.join("result.sqz"), b"old").unwrap();
 
-        let p1 = parse_natural_tokens_in_dir(
-            &["pack ./data into \"exclude\" locally".into()],
-            &nl_dir,
-        )
-        .unwrap();
+        let p1 =
+            parse_natural_tokens_in_dir(&["pack ./data into \"exclude\" locally".into()], &nl_dir)
+                .unwrap();
         assert_eq!(p1, vec!["pack", "./data", "-o", "exclude", "--local"]);
 
-        let p2 = parse_natural_tokens_in_dir(
-            &["compress report output result.sqz".into()],
-            &nl_dir,
-        )
-        .unwrap();
+        let p2 =
+            parse_natural_tokens_in_dir(&["compress report output result.sqz".into()], &nl_dir)
+                .unwrap();
         assert_eq!(p2, vec!["compress", "report", "-o", "result.sqz"]);
     }
 }
@@ -3155,10 +3657,15 @@ fn test_pass11_audit_regressions() {
         let _ = done_tx.send(());
         srv.join().unwrap();
         assert!(
-            req_rx.recv_timeout(std::time::Duration::from_secs(1)).is_ok(),
+            req_rx
+                .recv_timeout(std::time::Duration::from_secs(1))
+                .is_ok(),
             "benchmark mock must observe the ProbeReq before stalling"
         );
-        let err_msg = format!("{:#}", res.expect_err("stalled benchmark exchange must fail on deadline"));
+        let err_msg = format!(
+            "{:#}",
+            res.expect_err("stalled benchmark exchange must fail on deadline")
+        );
         assert!(
             err_msg.to_ascii_lowercase().contains("timed out"),
             "benchmark stall error must specifically identify a timeout, got: {}",
@@ -3221,7 +3728,8 @@ fn test_pass11_audit_regressions() {
     // [#13] Worker rejects over-budget JobReq from 32-byte header BEFORE allocating payload
     {
         let tok = "Pass11WorkerPreBudgetTok!";
-        let (addr, stop, wh) = crate::worker::spawn_test_worker(tok.to_string(), 2, 16 * 1024 * 1024);
+        let (addr, stop, wh) =
+            crate::worker::spawn_test_worker(tok.to_string(), 2, 16 * 1024 * 1024);
         let mut s = TcpStream::connect(addr).unwrap();
         let (mut cipher, _) = client_handshake(&mut s, tok, SecurityMode::Aead, 0, 2, 16).unwrap();
         let hdr = crate::protocol::FrameHeader {
@@ -3236,9 +3744,12 @@ fn test_pass11_audit_regressions() {
         };
         s.write_all(&hdr.encode()).unwrap();
         s.flush().unwrap();
-        s.set_read_timeout(Some(std::time::Duration::from_secs(3))).unwrap();
+        s.set_read_timeout(Some(std::time::Duration::from_secs(3)))
+            .unwrap();
         let mut err_buf = Vec::new();
-        let resp_hdr = cipher.read_frame_into(&mut s, &mut err_buf, 64 * 1024).unwrap();
+        let resp_hdr = cipher
+            .read_frame_into(&mut s, &mut err_buf, 64 * 1024)
+            .unwrap();
         assert_eq!(resp_hdr.msg_type, crate::protocol::MsgType::Error);
         assert_ne!(resp_hdr.flags & crate::protocol::FLAG_ADMISSION_ERR, 0);
         let msg = String::from_utf8_lossy(&err_buf);
@@ -3264,9 +3775,13 @@ fn test_pass11_audit_regressions() {
             mtime_secs: 0,
             is_dir: false,
         }];
-        let mut unpacker = crate::archiver::MultiFileUnpacker::prepare(&fresh_root, &ents, 5, false).unwrap();
+        let mut unpacker =
+            crate::archiver::MultiFileUnpacker::prepare(&fresh_root, &ents, 5, false).unwrap();
         let during_mode = fs::metadata(&fresh_root).unwrap().permissions().mode() & 0o777;
-        assert_eq!(during_mode, 0o700, "extract root must remain 0700 while extraction is in progress");
+        assert_eq!(
+            during_mode, 0o700,
+            "extract root must remain 0700 while extraction is in progress"
+        );
         unpacker.write_slab(0, b"hello").unwrap();
         unpacker.commit().unwrap();
         let expected_final = (0o777 & !crate::archiver::unix_process_umask()) as u32;
@@ -3284,11 +3799,9 @@ fn test_pass11_audit_regressions() {
         fs::write(nl_dir.join("README"), b"readme").unwrap();
         fs::write(nl_dir.join("result.sqz"), b"old").unwrap();
 
-        let p1 = parse_natural_tokens_in_dir(
-            &["pack ./data excluding skip locally".into()],
-            &nl_dir,
-        )
-        .unwrap();
+        let p1 =
+            parse_natural_tokens_in_dir(&["pack ./data excluding skip locally".into()], &nl_dir)
+                .unwrap();
         assert_eq!(p1, vec!["pack", "./data", "--exclude", "skip", "--local"]);
 
         let p2 = parse_natural_tokens_in_dir(
@@ -3298,21 +3811,23 @@ fn test_pass11_audit_regressions() {
         .unwrap();
         assert_eq!(
             p2,
-            vec!["pack", "./data", "--exclude", "skip", "--exclude", "cache", "--local"]
+            vec![
+                "pack",
+                "./data",
+                "--exclude",
+                "skip",
+                "--exclude",
+                "cache",
+                "--local"
+            ]
         );
 
-        let p3 = parse_natural_tokens_in_dir(
-            &["compress README to ./result.sqz".into()],
-            &nl_dir,
-        )
-        .unwrap();
+        let p3 = parse_natural_tokens_in_dir(&["compress README to ./result.sqz".into()], &nl_dir)
+            .unwrap();
         assert_eq!(p3, vec!["compress", "README", "-o", "./result.sqz"]);
 
-        let p4 = parse_natural_tokens_in_dir(
-            &["compress README to save space".into()],
-            &nl_dir,
-        )
-        .unwrap();
+        let p4 = parse_natural_tokens_in_dir(&["compress README to save space".into()], &nl_dir)
+            .unwrap();
         assert_eq!(p4, vec!["compress", "README"]);
     }
 
@@ -3324,7 +3839,8 @@ fn test_pass11_audit_regressions() {
         fs::create_dir_all(&world_dir).unwrap();
         fs::set_permissions(&world_dir, fs::Permissions::from_mode(0o777)).unwrap();
         let cfg_path = world_dir.join("cluster.conf");
-        let cfg_err = crate::resource::write_private_file_atomic(&cfg_path, b"token = abc\n", true).unwrap_err();
+        let cfg_err = crate::resource::write_private_file_atomic(&cfg_path, b"token = abc\n", true)
+            .unwrap_err();
         assert!(
             format!("{:#}", cfg_err).contains("world-writable"),
             "expected world-writable parent rejection for private config, got: {:#}",
@@ -3350,14 +3866,11 @@ fn test_pass11_audit_regressions() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-
 #[test]
 fn test_pass12_audit_regressions() {
     use crate::nl::parse_natural_tokens_in_dir;
     use crate::pool::ByteBudget;
-    use crate::protocol::{
-        FrameHeader, MsgType, SecurityMode, StreamCipher, client_handshake,
-    };
+    use crate::protocol::{FrameHeader, MsgType, SecurityMode, StreamCipher, client_handshake};
     use std::io::Write;
     use std::net::{TcpListener, TcpStream};
 
@@ -3387,7 +3900,10 @@ fn test_pass12_audit_regressions() {
             "unexpected deep-path error: {}",
             err
         );
-        assert!(!dir.join("deep_out").exists(), "rejected manifest must not create dest root");
+        assert!(
+            !dir.join("deep_out").exists(),
+            "rejected manifest must not create dest root"
+        );
     }
 
     // [#26] New members are staged under a temp name (invisible at final path before commit) and published on commit
@@ -3400,14 +3916,18 @@ fn test_pass12_audit_regressions() {
             mtime_secs: 0,
             is_dir: false,
         }];
-        let mut u = crate::archiver::MultiFileUnpacker::prepare(&stage_new_dir, &ents, 11, false).unwrap();
+        let mut u =
+            crate::archiver::MultiFileUnpacker::prepare(&stage_new_dir, &ents, 11, false).unwrap();
         u.write_slab(0, b"HELLO_WORLD").unwrap();
         assert!(
             !stage_new_dir.join("nested/hello.txt").exists(),
             "new member MUST NOT be visible at its final path before commit()"
         );
         u.commit().unwrap();
-        assert_eq!(fs::read(stage_new_dir.join("nested/hello.txt")).unwrap(), b"HELLO_WORLD");
+        assert_eq!(
+            fs::read(stage_new_dir.join("nested/hello.txt")).unwrap(),
+            b"HELLO_WORLD"
+        );
     }
 
     // [#4][#8] Tightened destination permissions rejected on commit, and no-replace backup restore refuses to overwrite intervening file
@@ -3430,7 +3950,8 @@ fn test_pass12_audit_regressions() {
             mtime_secs: 0,
             is_dir: false,
         }];
-        let mut u = crate::archiver::MultiFileUnpacker::prepare(&toctou_dir, &ents, 10, true).unwrap();
+        let mut u =
+            crate::archiver::MultiFileUnpacker::prepare(&toctou_dir, &ents, 10, true).unwrap();
         u.write_slab(0, b"NEW_SECRET").unwrap();
         // Owner tightens mode from 0644 -> 0600 before commit!
         fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
@@ -3442,7 +3963,10 @@ fn test_pass12_audit_regressions() {
         );
         drop(u);
         assert_eq!(fs::read(&target).unwrap(), b"OLD_SECRET");
-        assert_eq!(fs::metadata(&target).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            fs::metadata(&target).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
 
         // [#8] unix_restore_backup_noreplace must NOT overwrite an intervening file, and succeeds when absent
         let nr_dir = dir.join("unix_noreplace_restore");
@@ -3452,15 +3976,25 @@ fn test_pass12_audit_regressions() {
         let df = fs::File::open(&nr_dir).unwrap();
         let c_bak = CString::new("bak.tmp").unwrap();
         let c_dst = CString::new("dest.txt").unwrap();
-        let occ_err = crate::archiver::unix_restore_backup_noreplace(df.as_raw_fd(), &c_bak, &c_dst)
-            .expect_err("must not overwrite intervening file");
+        let occ_err =
+            crate::archiver::unix_restore_backup_noreplace(df.as_raw_fd(), &c_bak, &c_dst)
+                .expect_err("must not overwrite intervening file");
         assert_eq!(occ_err.kind(), std::io::ErrorKind::AlreadyExists);
-        assert_eq!(fs::read(nr_dir.join("dest.txt")).unwrap(), b"INTERVENING_FILE");
-        assert_eq!(fs::read(nr_dir.join("bak.tmp")).unwrap(), b"ORIGINAL_BACKUP");
+        assert_eq!(
+            fs::read(nr_dir.join("dest.txt")).unwrap(),
+            b"INTERVENING_FILE"
+        );
+        assert_eq!(
+            fs::read(nr_dir.join("bak.tmp")).unwrap(),
+            b"ORIGINAL_BACKUP"
+        );
 
         fs::remove_file(nr_dir.join("dest.txt")).unwrap();
         crate::archiver::unix_restore_backup_noreplace(df.as_raw_fd(), &c_bak, &c_dst).unwrap();
-        assert_eq!(fs::read(nr_dir.join("dest.txt")).unwrap(), b"ORIGINAL_BACKUP");
+        assert_eq!(
+            fs::read(nr_dir.join("dest.txt")).unwrap(),
+            b"ORIGINAL_BACKUP"
+        );
         assert!(!nr_dir.join("bak.tmp").exists());
     }
 
@@ -3491,7 +4025,8 @@ fn test_pass12_audit_regressions() {
 
     // [#13] Per-task remote response cap stays small for 64 KiB tasks while allowing 66 MiB Zstd decompress tasks
     {
-        let cap_small = crate::scheduler::compute_remote_resp_frame_cap(CodecId::Zstd, false, 64 * 1024);
+        let cap_small =
+            crate::scheduler::compute_remote_resp_frame_cap(CodecId::Zstd, false, 64 * 1024);
         assert!(
             cap_small < 1024 * 1024,
             "64 KiB compress task cap must be tight (< 1 MiB), got {}",
@@ -3548,7 +4083,12 @@ fn test_pass12_audit_regressions() {
             allow_auth_only: false,
         };
         let caps = crate::resource::local_worker_caps(Some(2), Some(16 * 1024 * 1024));
-        let pool = std::sync::Arc::new(rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap());
+        let pool = std::sync::Arc::new(
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(2)
+                .build()
+                .unwrap(),
+        );
         let (done_tx, done_rx) = std::sync::mpsc::channel::<anyhow::Result<()>>();
         let (reserved_tx, reserved_rx) = std::sync::mpsc::channel::<usize>();
         let srv = std::thread::spawn(move || {
@@ -3609,7 +4149,8 @@ fn test_pass12_audit_regressions() {
             srv_res.expect_err("stalled worker body read must return a timeout error")
         );
         assert!(
-            err_msg.contains("worker job body read timed out") || err_msg.to_ascii_lowercase().contains("timed out"),
+            err_msg.contains("worker job body read timed out")
+                || err_msg.to_ascii_lowercase().contains("timed out"),
             "expected worker body-read timeout error, got: {}",
             err_msg
         );
@@ -3632,21 +4173,32 @@ fn test_pass12_audit_regressions() {
         fs::write(nl_dir.join("fast"), b"decoy").unwrap();
         fs::write(nl_dir.join("report.bin"), b"data").unwrap();
 
-        let p_dot = parse_natural_tokens_in_dir(&["fast backup of . locally".into()], &nl_dir).unwrap();
+        let p_dot =
+            parse_natural_tokens_in_dir(&["fast backup of . locally".into()], &nl_dir).unwrap();
         assert_eq!(p_dot, vec!["pack", ".", "--preset", "fast", "--local"]);
 
-        let p_bytes_ram =
-            parse_natural_tokens_in_dir(&["compress ./report.bin using 1073741824B ram".into()], &nl_dir)
-                .unwrap();
-        assert_eq!(p_bytes_ram, vec!["compress", "./report.bin", "--mem-limit", "1073741824B"]);
+        let p_bytes_ram = parse_natural_tokens_in_dir(
+            &["compress ./report.bin using 1073741824B ram".into()],
+            &nl_dir,
+        )
+        .unwrap();
+        assert_eq!(
+            p_bytes_ram,
+            vec!["compress", "./report.bin", "--mem-limit", "1073741824B"]
+        );
 
         assert!(
-            parse_natural_tokens_in_dir(&["compress ./report.bin using 0.0001K ram".into()], &nl_dir).is_err(),
+            parse_natural_tokens_in_dir(
+                &["compress ./report.bin using 0.0001K ram".into()],
+                &nl_dir
+            )
+            .is_err(),
             "sub-1-byte RAM limit must be rejected just like --mem-limit"
         );
 
         let p_prose_ram =
-            parse_natural_tokens_in_dir(&["compress ./report.bin with big ram".into()], &nl_dir).unwrap();
+            parse_natural_tokens_in_dir(&["compress ./report.bin with big ram".into()], &nl_dir)
+                .unwrap();
         assert_eq!(p_prose_ram, vec!["compress", "./report.bin"]);
 
         let p_excl_list = parse_natural_tokens_in_dir(
@@ -3656,7 +4208,15 @@ fn test_pass12_audit_regressions() {
         .unwrap();
         assert_eq!(
             p_excl_list,
-            vec!["pack", "./data", "--exclude", "cache", "--exclude", "secrets", "--local"]
+            vec![
+                "pack",
+                "./data",
+                "--exclude",
+                "cache",
+                "--exclude",
+                "secrets",
+                "--local"
+            ]
         );
 
         let p_excl_commas = parse_natural_tokens_in_dir(
@@ -3688,7 +4248,6 @@ fn test_pass12_audit_regressions() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-
 #[test]
 fn test_pass13_audit_regressions() {
     use crate::pool::ByteBudget;
@@ -3700,7 +4259,8 @@ fn test_pass13_audit_regressions() {
 
     // [#3] Retained seek index entries are charged against MAX_MANIFEST_AGGREGATE_MEM_BYTES before allocating manifest
     {
-        let retained_seek_bytes = 3_000_000usize * std::mem::size_of::<crate::container::ChunkIndexEntry>();
+        let retained_seek_bytes =
+            3_000_000usize * std::mem::size_of::<crate::container::ChunkIndexEntry>();
         let err = crate::container::check_manifest_memory_budget_with_retained(
             retained_seek_bytes,
             1024,
@@ -3715,7 +4275,8 @@ fn test_pass13_audit_regressions() {
             err
         );
         assert!(
-            crate::container::check_manifest_memory_budget_with_retained(1024, 1024, 4096, 10, 512).is_ok()
+            crate::container::check_manifest_memory_budget_with_retained(1024, 1024, 4096, 10, 512)
+                .is_ok()
         );
     }
 
@@ -3734,7 +4295,10 @@ fn test_pass13_audit_regressions() {
             mtime_secs: 0,
             is_dir: false,
         }];
-        let mut u = crate::archiver::MultiFileUnpacker::prepare_with_fd_budget(&sync_dir, &ents, 8, true, 4).unwrap();
+        let mut u = crate::archiver::MultiFileUnpacker::prepare_with_fd_budget(
+            &sync_dir, &ents, 8, true, 4,
+        )
+        .unwrap();
         u.write_slab(0, b"NEW_DATA").unwrap();
         // First commit publishes replacement, fails dir sync, retains backup, and returns Err
         let err1 = u.commit_with_test_hooks(None, true).unwrap_err();
@@ -3750,18 +4314,29 @@ fn test_pass13_audit_regressions() {
             .filter_map(|e| e.ok())
             .filter(|e| e.file_name().to_string_lossy().starts_with(".cg_unpack_"))
             .collect();
-        assert_eq!(retained_backups.len(), 1, "backup must remain retained while dir sync is pending");
+        assert_eq!(
+            retained_backups.len(),
+            1,
+            "backup must remain retained while dir sync is pending"
+        );
 
         // Retry commit succeeds, resumes pending dir sync, cleans up retained backup, and does NOT re-publish target
         u.commit().unwrap();
-        assert_eq!(fs::metadata(&target).unwrap().ino(), published_ino, "retry must not re-publish file");
+        assert_eq!(
+            fs::metadata(&target).unwrap().ino(),
+            published_ino,
+            "retry must not re-publish file"
+        );
         assert_eq!(fs::read(&target).unwrap(), b"NEW_DATA");
         let remaining_backups: Vec<_> = fs::read_dir(&sync_dir)
             .unwrap()
             .filter_map(|e| e.ok())
             .filter(|e| e.file_name().to_string_lossy().starts_with(".cg_unpack_"))
             .collect();
-        assert!(remaining_backups.is_empty(), "retry commit must unlink retained backup after dir sync");
+        assert!(
+            remaining_backups.is_empty(),
+            "retry commit must unlink retained backup after dir sync"
+        );
     }
 
     // [#8] Measured Zstd CCtx::sizeof() matches aligned zstd_encode_working_mem just below & at 1 MiB
@@ -3835,7 +4410,10 @@ fn test_pass13_audit_regressions() {
                     "expected depth limit rejection during pack, got: {:#}",
                     err
                 );
-                assert!(!out_sqz.exists(), "pack must reject depth-257 tree before writing output");
+                assert!(
+                    !out_sqz.exists(),
+                    "pack must reject depth-257 tree before writing output"
+                );
             }
         }
     }
@@ -3857,11 +4435,9 @@ fn test_pass13_audit_regressions() {
         fs::create_dir_all(nl_dir.join("data")).unwrap();
         fs::write(nl_dir.join("ignore"), b"payload").unwrap();
 
-        let p_quoted_in = parse_natural_tokens_in_dir(
-            &["compress \"ignore\" into result.sqz".into()],
-            &nl_dir,
-        )
-        .unwrap();
+        let p_quoted_in =
+            parse_natural_tokens_in_dir(&["compress \"ignore\" into result.sqz".into()], &nl_dir)
+                .unwrap();
         assert_eq!(p_quoted_in, vec!["compress", "ignore", "-o", "result.sqz"]);
 
         let p_excl_quoted = parse_natural_tokens_in_dir(
@@ -3874,21 +4450,35 @@ fn test_pass13_audit_regressions() {
             vec!["pack", "./data", "--exclude", "ignore", "--local"]
         );
 
-        let multi_args: Vec<String> = ["pack", "./data", "excluding", "cache", "and", "logs", "locally"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
+        let multi_args: Vec<String> = [
+            "pack",
+            "./data",
+            "excluding",
+            "cache",
+            "and",
+            "logs",
+            "locally",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
         let p_multi = parse_natural_tokens_in_dir(&multi_args, &nl_dir).unwrap();
         assert_eq!(
             p_multi,
-            vec!["pack", "./data", "--exclude", "cache", "--exclude", "logs", "--local"]
+            vec![
+                "pack",
+                "./data",
+                "--exclude",
+                "cache",
+                "--exclude",
+                "logs",
+                "--local"
+            ]
         );
 
-        let p_lit_and = parse_natural_tokens_in_dir(
-            &["pack ./data excluding \"and\" locally".into()],
-            &nl_dir,
-        )
-        .unwrap();
+        let p_lit_and =
+            parse_natural_tokens_in_dir(&["pack ./data excluding \"and\" locally".into()], &nl_dir)
+                .unwrap();
         assert_eq!(
             p_lit_and,
             vec!["pack", "./data", "--exclude", "and", "--local"]
@@ -4038,8 +4628,10 @@ fn test_pass13_audit_regressions() {
         let drip_finished_normally = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let stop_drip = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let drip_bytes_sent = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let retry_arrived_while_sending = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let reconnect_before_watchdog = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let retry_arrived_while_sending =
+            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let reconnect_before_watchdog =
+            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
 
         let drip_finished_s = drip_finished_normally.clone();
         let stop_drip_s = stop_drip.clone();
@@ -4054,7 +4646,8 @@ fn test_pass13_audit_regressions() {
             let (mut c1, _, _, _) = server_handshake(&mut s1, tok, false, &caps).unwrap();
             let mut rx_buf = Vec::new();
             let (hb, h) = c1.read_frame_header(&mut s1).unwrap();
-            c1.read_frame_body_into(&mut s1, &hb, &h, &mut rx_buf, 16 * 1024 * 1024).unwrap();
+            c1.read_frame_body_into(&mut s1, &hb, &h, &mut rx_buf, 16 * 1024 * 1024)
+                .unwrap();
             let fake_hdr = FrameHeader {
                 msg_type: MsgType::JobResp,
                 codec: h.codec,
@@ -4242,7 +4835,12 @@ fn test_pass13_audit_regressions() {
             allow_auth_only: false,
         };
         let caps = crate::resource::local_worker_caps(Some(1), Some(16 * 1024 * 1024));
-        let pool = std::sync::Arc::new(rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap());
+        let pool = std::sync::Arc::new(
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(1)
+                .build()
+                .unwrap(),
+        );
         let (done_tx, done_rx) = std::sync::mpsc::channel::<anyhow::Result<()>>();
         let srv = thread::spawn(move || {
             let (s, _) = listener.accept().unwrap();
@@ -4286,7 +4884,8 @@ fn test_pass13_audit_regressions() {
             srv_res.expect_err("partial header stall must time out")
         );
         assert!(
-            err_msg.contains("worker frame header read timed out") || err_msg.to_ascii_lowercase().contains("timed out"),
+            err_msg.contains("worker frame header read timed out")
+                || err_msg.to_ascii_lowercase().contains("timed out"),
             "expected header read timeout, got: {}",
             err_msg
         );
@@ -4302,7 +4901,8 @@ fn test_pass13_audit_regressions() {
         fs::write(&dst_race, b"ORIGINAL_SECRET").unwrap();
         fs::set_permissions(&dst_race, fs::Permissions::from_mode(0o644)).unwrap();
 
-        let mut staged = crate::scheduler::StagedSingleFile::create_for_test(&dst_race, true).unwrap();
+        let mut staged =
+            crate::scheduler::StagedSingleFile::create_for_test(&dst_race, true).unwrap();
         staged.write_bytes_for_test(b"NEW_DATA").unwrap();
         let err = staged
             .publish_with_after_sync_hook(Some(&|p: &Path| {
@@ -4327,16 +4927,19 @@ fn test_pass13_audit_regressions() {
         );
 
         // Stable destination (unchanged during sync) replaces cleanly with its 0600 restriction preserved!
-        let mut staged_ok = crate::scheduler::StagedSingleFile::create_for_test(&dst_race, true).unwrap();
+        let mut staged_ok =
+            crate::scheduler::StagedSingleFile::create_for_test(&dst_race, true).unwrap();
         staged_ok.write_bytes_for_test(b"UPDATED_SECRET").unwrap();
         staged_ok.publish().unwrap();
         assert_eq!(fs::read(&dst_race).unwrap(), b"UPDATED_SECRET");
-        assert_eq!(fs::metadata(&dst_race).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            fs::metadata(&dst_race).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
     }
 
     let _ = fs::remove_dir_all(&dir);
 }
-
 
 #[test]
 fn test_pass14_audit_regressions() {
@@ -4373,7 +4976,10 @@ fn test_pass14_audit_regressions() {
         let sqz_path = dir.join("legacy_32m.sqz");
         let out_path = dir.join("legacy_32m.out");
         {
-            use crate::container::{CHUNK_FLAG_COMPRESSED, ChunkIndexEntry, SQZ_HEADER_LEN, finalize_sqz, write_sqz_header_placeholder};
+            use crate::container::{
+                CHUNK_FLAG_COMPRESSED, ChunkIndexEntry, SQZ_HEADER_LEN, finalize_sqz,
+                write_sqz_header_placeholder,
+            };
             let mut f = fs::OpenOptions::new()
                 .create(true)
                 .truncate(true)
@@ -4459,17 +5065,27 @@ fn test_pass14_audit_regressions() {
                 is_dir: false,
             })
             .collect();
-        let raw_manifest_est: usize = 8 + files_many.iter().map(|f| 29 + f.rel_path.len()).sum::<usize>();
+        let raw_manifest_est: usize = 8 + files_many
+            .iter()
+            .map(|f| 29 + f.rel_path.len())
+            .sum::<usize>();
         let zstd_wm = crate::codec::zstd_encode_working_mem(6, raw_manifest_est);
         let manifest_cap = zstd_wm + 160 * entry_mem;
         // Verify Zstd encoder working memory is itself charged against the manifest budget!
         assert!(
-            crate::container::encode_file_manifest_with_retained_cap(&files_many, 0, zstd_wm.saturating_sub(1))
-                .is_err(),
+            crate::container::encode_file_manifest_with_retained_cap(
+                &files_many,
+                0,
+                zstd_wm.saturating_sub(1)
+            )
+            .is_err(),
             "manifest encoder must charge level-6 Zstd working memory against manifest cap"
         );
         // Verify each section fits separately, yet combined fails BEFORE writing any manifest bytes!
-        assert!(crate::container::encode_file_manifest_with_retained_cap(&files_many, 0, manifest_cap).is_ok());
+        assert!(
+            crate::container::encode_file_manifest_with_retained_cap(&files_many, 0, manifest_cap)
+                .is_ok()
+        );
         let fail_path = dir.join("combined_budget_fail.sqz");
         let mut f_fail = fs::OpenOptions::new()
             .create(true)
@@ -4547,7 +5163,8 @@ fn test_pass14_audit_regressions() {
         );
         let r14b = parse14("pack ./data output to ./backup.sqz");
         assert!(
-            r14b.windows(2).any(|w| w[0] == "-o" && w[1] == "./backup.sqz"),
+            r14b.windows(2)
+                .any(|w| w[0] == "-o" && w[1] == "./backup.sqz"),
             "unquoted `output to` must remain a connector (got {:?})",
             r14b
         );
@@ -4555,7 +5172,8 @@ fn test_pass14_audit_regressions() {
         // #20: Quoted extraction destination before trailing prose emits `-o`; unquoted purpose clause stays rejected
         let r20a = parse14(r#"extract backup.sqz to "restored files" and verify"#);
         assert!(
-            r20a.windows(2).any(|w| w[0] == "-o" && w[1] == "restored files"),
+            r20a.windows(2)
+                .any(|w| w[0] == "-o" && w[1] == "restored files"),
             "quoted extraction target before trailing prose must emit -o (got {:?})",
             r20a
         );
@@ -4569,15 +5187,21 @@ fn test_pass14_audit_regressions() {
         // #24: Unquoted separator comma after quoted exclude name splits list while literal comma inside quotes stays intact
         let r24a = parse14(r#"pack ./data excluding "cache", logs"#);
         assert!(
-            r24a.windows(2).any(|w| w[0] == "--exclude" && w[1] == "cache")
-                && r24a.windows(2).any(|w| w[0] == "--exclude" && w[1] == "logs"),
+            r24a.windows(2)
+                .any(|w| w[0] == "--exclude" && w[1] == "cache")
+                && r24a
+                    .windows(2)
+                    .any(|w| w[0] == "--exclude" && w[1] == "logs"),
             "unquoted comma after quoted exclude must exclude both names (got {:?})",
             r24a
         );
         let r24b = parse14(r#"pack ./data excluding "cache," logs"#);
         assert!(
-            r24b.windows(2).any(|w| w[0] == "--exclude" && w[1] == "cache,")
-                && !r24b.windows(2).any(|w| w[0] == "--exclude" && w[1] == "logs"),
+            r24b.windows(2)
+                .any(|w| w[0] == "--exclude" && w[1] == "cache,")
+                && !r24b
+                    .windows(2)
+                    .any(|w| w[0] == "--exclude" && w[1] == "logs"),
             "literal comma inside quotes must stay part of exclude name (got {:?})",
             r24b
         );
@@ -4622,7 +5246,12 @@ fn test_pass14_audit_regressions() {
             allow_auth_only: false,
         };
         let caps = crate::resource::local_worker_caps(Some(1), Some(32 * 1024 * 1024));
-        let pool = std::sync::Arc::new(rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap());
+        let pool = std::sync::Arc::new(
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(1)
+                .build()
+                .unwrap(),
+        );
         let (done_tx, done_rx) = std::sync::mpsc::channel();
         let (rx_eof_tx, rx_eof_rx) = std::sync::mpsc::channel();
         let server_events = std::sync::Arc::new(std::sync::Mutex::new(Vec::<&'static str>::new()));
@@ -4654,7 +5283,8 @@ fn test_pass14_audit_regressions() {
         });
         let mut cli = TcpStream::connect(addr).unwrap();
         let _ = socket2::SockRef::from(&cli).set_recv_buffer_size(64 * 1024);
-        let (mut cipher, _) = client_handshake(&mut cli, tok, SecurityMode::Aead, 0, 1, 32).unwrap();
+        let (mut cipher, _) =
+            client_handshake(&mut cli, tok, SecurityMode::Aead, 0, 1, 32).unwrap();
         // Pre-encrypt all 8 x 512 KiB probes into memory while the worker is idle (so debug-mode AEAD
         // CPU time under parallel test load never eats into the worker's TX timeout), then send them
         // in one burst (< 10ms) and immediately close the client write half so server RX exits via
@@ -4723,7 +5353,9 @@ fn test_pass14_audit_regressions() {
             Err(_) => {
                 let _ = cli.shutdown(std::net::Shutdown::Both);
                 let _ = srv.join();
-                panic!("worker TX timeout test timed out waiting for server exit (kernel may have buffered all echoes)");
+                panic!(
+                    "worker TX timeout test timed out waiting for server exit (kernel may have buffered all echoes)"
+                );
             }
         }
         drop(cli);
@@ -4752,7 +5384,8 @@ fn test_pass14_audit_regressions() {
         // Control: nonexpired DeadlineBufReader reads exact header regardless of TCP segmentation.
         let future_deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         {
-            let mut dbr_ok = crate::protocol::DeadlineBufReader::new(&mut br, future_deadline, "control read");
+            let mut dbr_ok =
+                crate::protocol::DeadlineBufReader::new(&mut br, future_deadline, "control read");
             let mut hdr = [0u8; 6];
             dbr_ok.read_exact(&mut hdr).unwrap();
             assert_eq!(&hdr, b"HEADER");
@@ -4762,11 +5395,19 @@ fn test_pass14_audit_regressions() {
         client.flush().unwrap();
         let _ = client.shutdown(std::net::Shutdown::Write);
         let buffered_len = br.fill_buf().unwrap().len();
-        assert!(buffered_len >= 1, "fill_buf must populate buffered trailing bytes, got {}", buffered_len);
+        assert!(
+            buffered_len >= 1,
+            "fill_buf must populate buffered trailing bytes, got {}",
+            buffered_len
+        );
         let before_expired = br.buffer().len();
         let past_deadline = std::time::Instant::now() - std::time::Duration::from_millis(5);
         {
-            let mut dbr = crate::protocol::DeadlineBufReader::new(&mut br, past_deadline, "expired buffered read");
+            let mut dbr = crate::protocol::DeadlineBufReader::new(
+                &mut br,
+                past_deadline,
+                "expired buffered read",
+            );
             let mut rest = [0u8; 4];
             let err = dbr.read(&mut rest).unwrap_err();
             assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
@@ -4815,7 +5456,11 @@ fn test_pass14_audit_regressions() {
         assert!(format!("{:#}", err).contains("commit directory sync failed"));
         assert!(unpacker.has_pending_post_publish_work());
         let report = unpacker.pending_post_publish_report().unwrap();
-        assert!(report.contains("keep.txt") && report.contains("already published") && report.contains("retained backup"));
+        assert!(
+            report.contains("keep.txt")
+                && report.contains("already published")
+                && report.contains("retained backup")
+        );
         // Subsequent retry completes cleanly and clears pending work!
         unpacker.commit().unwrap();
         assert!(!unpacker.has_pending_post_publish_work());
@@ -4824,7 +5469,6 @@ fn test_pass14_audit_regressions() {
 
     let _ = fs::remove_dir_all(&dir);
 }
-
 
 #[test]
 fn test_pass15_audit_regressions() {
@@ -4856,7 +5500,13 @@ fn test_pass15_audit_regressions() {
         drop(zf);
         // Verify valid archive reads cleanly first
         let mut zr = fs::File::open(&zst_path).unwrap();
-        assert_eq!(crate::container::read_manifest(&mut zr).unwrap().entries.len(), 1);
+        assert_eq!(
+            crate::container::read_manifest(&mut zr)
+                .unwrap()
+                .entries
+                .len(),
+            1
+        );
         drop(zr);
         // Tamper stored skippable Frame_Size (footer = 8B skippable header + 8B entry + 9B descriptor = 25B)
         let mut bytes = fs::read(&zst_path).unwrap();
@@ -4896,17 +5546,8 @@ fn test_pass15_audit_regressions() {
             chunk_flags: 0,
             slab_codec: CodecId::Lz4,
         };
-        crate::container::finalize_sqz(
-            &mut sf,
-            CodecId::Lz4,
-            1,
-            4096,
-            16,
-            [0u8; 32],
-            &[sent],
-            &[],
-        )
-        .unwrap();
+        crate::container::finalize_sqz(&mut sf, CodecId::Lz4, 1, 4096, 16, [0u8; 32], &[sent], &[])
+            .unwrap();
         drop(sf);
         let mut sbytes = fs::read(&sqz_path).unwrap();
         let slen = sbytes.len();
@@ -5048,13 +5689,18 @@ fn test_pass15_audit_regressions() {
             mtime_secs: 0,
             is_dir: false,
         }];
-        let mut u = crate::archiver::MultiFileUnpacker::prepare(&root_new, &manifest, 5, false).unwrap();
+        let mut u =
+            crate::archiver::MultiFileUnpacker::prepare(&root_new, &manifest, 5, false).unwrap();
         u.write_slab(0, b"WORLD").unwrap();
         let err = u.commit_with_root_chmod_failure(true).unwrap_err();
         assert!(format!("{:#}", err).contains("root permission restoration"));
         assert!(u.has_pending_post_publish_work());
         let report = u.pending_post_publish_report().unwrap();
-        assert!(report.contains("hello.txt") && report.contains("already published") && report.contains("root"));
+        assert!(
+            report.contains("hello.txt")
+                && report.contains("already published")
+                && report.contains("root")
+        );
         assert_eq!(fs::read(root_new.join("hello.txt")).unwrap(), b"WORLD");
         // Retry succeeds cleanly without renaming already-published files!
         u.commit().unwrap();
@@ -5080,7 +5726,10 @@ fn test_pass15_audit_regressions() {
         drop(guard);
         // Original pinned inode contents were cleaned, while replacement dir + victim remain untouched!
         assert!(!moved_orig.join("local.sqz").exists());
-        assert_eq!(fs::read(scratch_path.join("victim.txt")).unwrap(), b"DO_NOT_DELETE");
+        assert_eq!(
+            fs::read(scratch_path.join("victim.txt")).unwrap(),
+            b"DO_NOT_DELETE"
+        );
     }
 
     // (#25 & #27) Token security counts non-whitespace chars; legacy vs v2 cluster.conf backslash parsing
@@ -5103,11 +5752,19 @@ fn test_pass15_audit_regressions() {
         );
         // v2 cluster.conf unescapes \\ and \" losslessly and preserves literal inner single quotes
         let v2_conf = dir.join("v2.conf");
-        fs::write(&v2_conf, "# crushgrid-config-format: 2\ntoken = \"abc\\\\\\\"defgh\"\n").unwrap();
+        fs::write(
+            &v2_conf,
+            "# crushgrid-config-format: 2\ntoken = \"abc\\\\\\\"defgh\"\n",
+        )
+        .unwrap();
         let loaded_v2 = crate::resource::load_cluster_file(&v2_conf).unwrap();
         assert_eq!(loaded_v2.token.as_deref(), Some("abc\\\"defgh"));
         let v2_nested = dir.join("v2_nested.conf");
-        fs::write(&v2_nested, "# crushgrid-config-format: 2\ntoken = \"'v2_literal_tok'\"\n").unwrap();
+        fs::write(
+            &v2_nested,
+            "# crushgrid-config-format: 2\ntoken = \"'v2_literal_tok'\"\n",
+        )
+        .unwrap();
         let loaded_v2_nested = crate::resource::load_cluster_file(&v2_nested).unwrap();
         assert_eq!(
             loaded_v2_nested.token.as_deref(),
@@ -5118,13 +5775,12 @@ fn test_pass15_audit_regressions() {
 
     // (#18) Protocol helper distinguishes handshake timeouts from authentication failures
     {
-        let timeout_err: anyhow::Error = std::io::Error::new(
-            std::io::ErrorKind::TimedOut,
-            "handshake timed out",
-        )
-        .into();
+        let timeout_err: anyhow::Error =
+            std::io::Error::new(std::io::ErrorKind::TimedOut, "handshake timed out").into();
         let wrapped_timeout = timeout_err.context("reading HelloServer");
-        assert!(crate::protocol::is_handshake_timeout_error(&wrapped_timeout));
+        assert!(crate::protocol::is_handshake_timeout_error(
+            &wrapped_timeout
+        ));
         let auth_err = anyhow::anyhow!("authentication rejected by worker");
         assert!(!crate::protocol::is_handshake_timeout_error(&auth_err));
     }
@@ -5144,7 +5800,12 @@ fn test_pass15_audit_regressions() {
         };
         let mem_budget = ByteBudget::new(32 * 1024 * 1024);
         let caps = crate::resource::local_worker_caps(Some(1), Some(32 * 1024 * 1024));
-        let pool = std::sync::Arc::new(rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap());
+        let pool = std::sync::Arc::new(
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(1)
+                .build()
+                .unwrap(),
+        );
         let cfg_srv = cfg.clone();
         let caps_srv = caps.clone();
         let pool_srv = pool.clone();
@@ -5162,7 +5823,8 @@ fn test_pass15_audit_regressions() {
             )
         });
         let mut cli = TcpStream::connect(addr).unwrap();
-        let (mut cipher, _) = client_handshake(&mut cli, tok, SecurityMode::Aead, 0, 1, 32).unwrap();
+        let (mut cipher, _) =
+            client_handshake(&mut cli, tok, SecurityMode::Aead, 0, 1, 32).unwrap();
         let mut non_empty = b"tamper".to_vec();
         let hdr = FrameHeader {
             msg_type: MsgType::Shutdown,
@@ -5203,7 +5865,8 @@ fn test_pass15_audit_regressions() {
                 )
             });
             let mut cli_e = TcpStream::connect(a_e).unwrap();
-            let (mut ciph_e, _) = client_handshake(&mut cli_e, tok, SecurityMode::Aead, 0, 1, 32).unwrap();
+            let (mut ciph_e, _) =
+                client_handshake(&mut cli_e, tok, SecurityMode::Aead, 0, 1, 32).unwrap();
             let empty_hdr = FrameHeader {
                 msg_type: MsgType::Shutdown,
                 codec: 0,
@@ -5216,7 +5879,9 @@ fn test_pass15_audit_regressions() {
             };
             let mut wire = Vec::new();
             let mut empty_payload = Vec::new();
-            ciph_e.write_frame(&mut wire, empty_hdr, &mut empty_payload).unwrap();
+            ciph_e
+                .write_frame(&mut wire, empty_hdr, &mut empty_payload)
+                .unwrap();
             if tamper_tag {
                 let last = wire.len() - 1;
                 wire[last] ^= 0x01;
@@ -5244,7 +5909,10 @@ fn test_pass15_audit_regressions() {
             std::time::Instant::now() + std::time::Duration::from_millis(40),
             || false,
         );
-        assert!(matches!(outcome, crate::pool::BudgetAcquireOutcome::TimedOut));
+        assert!(matches!(
+            outcome,
+            crate::pool::BudgetAcquireOutcome::TimedOut
+        ));
         drop(_hold);
         // Worker-wide budget remains active and admits subsequent requests!
         let ok = budget.acquire_until(
@@ -5262,36 +5930,61 @@ fn test_pass15_audit_regressions() {
         assert!(crate::nl::parse_natural_tokens(&toks("extract backup.sqz into \"\"")).is_err());
         assert!(crate::nl::parse_natural_tokens(&toks("compress report.txt to \"\"")).is_err());
         // #29 exclusion operands `"50%", "cpu"` and `"2G", "memory"` are not hijacked by resource parsing
-        let p29_ex = crate::nl::parse_natural_tokens(&toks(
-            "pack ./data exclude \"50%\", \"cpu\"",
-        ))
-        .unwrap();
-        assert!(!p29_ex.iter().any(|a| a == "--local-threads"), "got {:?}", p29_ex);
+        let p29_ex =
+            crate::nl::parse_natural_tokens(&toks("pack ./data exclude \"50%\", \"cpu\"")).unwrap();
+        assert!(
+            !p29_ex.iter().any(|a| a == "--local-threads"),
+            "got {:?}",
+            p29_ex
+        );
         let ex29: Vec<String> = p29_ex
             .windows(2)
             .filter(|w| w[0] == "--exclude")
             .map(|w| w[1].clone())
             .collect();
         assert_eq!(ex29, vec!["50%", "cpu"]);
-        let p29_mem = crate::nl::parse_natural_tokens(&toks(
-            "pack ./data exclude \"2G\", \"memory\"",
-        ))
-        .unwrap();
-        assert!(!p29_mem.iter().any(|a| a == "--mem-limit"), "got {:?}", p29_mem);
-        let p29_out = crate::nl::parse_natural_tokens(&toks("compress data.bin to 4_core_backup.sqz")).unwrap();
-        assert!(p29_out.windows(2).any(|w| w[0] == "-o" && w[1] == "4_core_backup.sqz"), "got {:?}", p29_out);
-        assert!(!p29_out.iter().any(|a| a == "--local-threads"), "got {:?}", p29_out);
+        let p29_mem =
+            crate::nl::parse_natural_tokens(&toks("pack ./data exclude \"2G\", \"memory\""))
+                .unwrap();
+        assert!(
+            !p29_mem.iter().any(|a| a == "--mem-limit"),
+            "got {:?}",
+            p29_mem
+        );
+        let p29_out =
+            crate::nl::parse_natural_tokens(&toks("compress data.bin to 4_core_backup.sqz"))
+                .unwrap();
+        assert!(
+            p29_out
+                .windows(2)
+                .any(|w| w[0] == "-o" && w[1] == "4_core_backup.sqz"),
+            "got {:?}",
+            p29_out
+        );
+        assert!(
+            !p29_out.iter().any(|a| a == "--local-threads"),
+            "got {:?}",
+            p29_out
+        );
         // #30 bench rejects explicit output
         assert!(crate::nl::parse_natural_tokens(&toks("benchmark sample.bin to out.sqz")).is_err());
         // #31 open archive with bare destination
-        let p31 = crate::nl::parse_natural_tokens(&toks("open archive backup.sqz to restored")).unwrap();
+        let p31 =
+            crate::nl::parse_natural_tokens(&toks("open archive backup.sqz to restored")).unwrap();
         assert_eq!(p31[0], "unpack", "got {:?}", p31);
         assert!(p31.contains(&"backup.sqz".to_string()), "got {:?}", p31);
-        assert!(p31.windows(2).any(|w| w[0] == "-o" && w[1] == "restored"), "got {:?}", p31);
+        assert!(
+            p31.windows(2).any(|w| w[0] == "-o" && w[1] == "restored"),
+            "got {:?}",
+            p31
+        );
         // #33 fractional CPU rejected
-        assert!(crate::nl::parse_natural_tokens(&toks("compress sample.bin with 1.5 cpu")).is_err());
+        assert!(
+            crate::nl::parse_natural_tokens(&toks("compress sample.bin with 1.5 cpu")).is_err()
+        );
         // #34 `archive` as noun after preposition does not flip extract intent to Compress
-        let p34 = crate::nl::parse_natural_tokens(&toks("extract files from archive backup.sqz")).unwrap();
+        let p34 = crate::nl::parse_natural_tokens(&toks("extract files from archive backup.sqz"))
+            .unwrap();
         assert_eq!(p34[0], "unpack", "got {:?}", p34);
         assert!(p34.contains(&"backup.sqz".to_string()), "got {:?}", p34);
         // #35 comma-separated unquoted excludes split while quoted comma preserved
@@ -5307,7 +6000,6 @@ fn test_pass15_audit_regressions() {
         assert_eq!(ex, vec!["*.tmp", "*.bak", "keep,comma.log"]);
     }
 }
-
 
 #[test]
 fn test_pass16_audit_regressions() {
@@ -5367,9 +6059,11 @@ fn test_pass16_audit_regressions() {
             mtime_secs: 0,
             is_dir: false,
         }];
-        let err_trail = crate::archiver::validate_manifest_preflight(&gap_trailing, 10).unwrap_err();
+        let err_trail =
+            crate::archiver::validate_manifest_preflight(&gap_trailing, 10).unwrap_err();
         assert!(
-            format!("{:#}", err_trail).contains("gap") || format!("{:#}", err_trail).contains("cover"),
+            format!("{:#}", err_trail).contains("gap")
+                || format!("{:#}", err_trail).contains("cover"),
             "expected trailing gap error, got: {:#}",
             err_trail
         );
@@ -5378,7 +6072,11 @@ fn test_pass16_audit_regressions() {
     // (#14) LZ4 encode working memory is non-zero and shared with wire shrink max bytes
     {
         let lz4_wm = crate::codec::codec_encode_working_mem(CodecId::Lz4, 65536, 1);
-        assert!(lz4_wm >= 16 * 1024, "expected non-zero LZ4 working mem, got {}", lz4_wm);
+        assert!(
+            lz4_wm >= 16 * 1024,
+            "expected non-zero LZ4 working mem, got {}",
+            lz4_wm
+        );
         assert_eq!(
             crate::codec::codec_encode_working_mem(CodecId::Raw, 65536, 1),
             0
@@ -5398,8 +6096,13 @@ fn test_pass16_audit_regressions() {
     // (#22) run_net_bench rejects unrepresentable usize::MAX sizes cleanly before connecting
     {
         let spec = crate::resource::NodeSpec::parse("127.0.0.1:1:threads=1").unwrap();
-        let err = crate::scheduler::run_net_bench(&[spec], "0".repeat(64).as_str(), SecurityMode::Aead, usize::MAX)
-            .unwrap_err();
+        let err = crate::scheduler::run_net_bench(
+            &[spec],
+            "0".repeat(64).as_str(),
+            SecurityMode::Aead,
+            usize::MAX,
+        )
+        .unwrap_err();
         let msg = format!("{:#}", err);
         assert!(
             msg.contains("too large") || msg.contains("cannot be represented"),
@@ -5475,9 +6178,15 @@ fn test_pass16_audit_regressions() {
         assert_eq!(ex34q, vec!["keep,comma.log"]);
 
         // #35 `local only` continuation after bare extraction destination
-        let p35 = crate::nl::parse_natural_tokens(&["extract backup.sqz to restored local only".into()]).unwrap();
+        let p35 =
+            crate::nl::parse_natural_tokens(&["extract backup.sqz to restored local only".into()])
+                .unwrap();
         assert_eq!(p35[0], "unpack", "got {:?}", p35);
-        assert!(p35.contains(&"--local".to_string()), "expected --local, got {:?}", p35);
+        assert!(
+            p35.contains(&"--local".to_string()),
+            "expected --local, got {:?}",
+            p35
+        );
         assert!(
             p35.windows(2).any(|w| w[0] == "-o" && w[1] == "restored"),
             "expected -o restored, got {:?}",
@@ -5500,20 +6209,24 @@ fn test_pass16_audit_regressions() {
         ] {
             let p38 = crate::nl::parse_natural_tokens(&[phrase.into()]).unwrap();
             assert_eq!(p38[0], expected_sub, "phrase {:?} got {:?}", phrase, p38);
-            assert!(p38.contains(&"backup.sqz".to_string()), "phrase {:?} got {:?}", phrase, p38);
+            assert!(
+                p38.contains(&"backup.sqz".to_string()),
+                "phrase {:?} got {:?}",
+                phrase,
+                p38
+            );
         }
     }
 
     let _ = fs::remove_dir_all(&dir);
 }
 
-
 #[test]
 fn test_pass17_audit_regressions() {
     use crate::pool::ByteBudget;
     use std::io::Write;
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     let dir = temp_test_dir("pass17_audit");
 
@@ -5528,7 +6241,9 @@ fn test_pass17_audit_regressions() {
             let (mut cipher, _, _, _) =
                 crate::protocol::server_handshake(&mut s, tok, false, &caps).unwrap();
             let mut buf = Vec::new();
-            let h0 = cipher.read_frame_into(&mut s, &mut buf, 4 * 1024 * 1024).unwrap();
+            let h0 = cipher
+                .read_frame_into(&mut s, &mut buf, 4 * 1024 * 1024)
+                .unwrap();
             cipher
                 .write_frame(
                     &mut s,
@@ -5545,7 +6260,9 @@ fn test_pass17_audit_regressions() {
                     &mut buf,
                 )
                 .unwrap();
-            let h1 = cipher.read_frame_into(&mut s, &mut buf, 4 * 1024 * 1024).unwrap();
+            let h1 = cipher
+                .read_frame_into(&mut s, &mut buf, 4 * 1024 * 1024)
+                .unwrap();
             let mut err_msg = b"probe rejected".to_vec();
             cipher
                 .write_frame(
@@ -5669,7 +6386,12 @@ fn test_pass17_audit_regressions() {
             allow_auth_only: false,
         };
         let caps = crate::resource::local_worker_caps(Some(1), Some(32 * 1024 * 1024));
-        let pool = Arc::new(rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap());
+        let pool = Arc::new(
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(1)
+                .build()
+                .unwrap(),
+        );
         let srv = thread::spawn(move || {
             let (s, _) = listener.accept().unwrap();
             crate::worker::handle_connection_with_io_timeout(
@@ -5683,8 +6405,10 @@ fn test_pass17_audit_regressions() {
             )
         });
         let mut cli = TcpStream::connect(addr).unwrap();
-        cli.set_read_timeout(Some(std::time::Duration::from_secs(2))).unwrap();
-        let (mut cipher, _) = client_handshake(&mut cli, tok, SecurityMode::Aead, 0, 1, 32).unwrap();
+        cli.set_read_timeout(Some(std::time::Duration::from_secs(2)))
+            .unwrap();
+        let (mut cipher, _) =
+            client_handshake(&mut cli, tok, SecurityMode::Aead, 0, 1, 32).unwrap();
         let hdr = FrameHeader {
             msg_type: MsgType::ProbeReq,
             codec: 0,
@@ -5698,7 +6422,9 @@ fn test_pass17_audit_regressions() {
         cli.write_all(&hdr.encode()).unwrap();
         let _ = cli.write_all(&vec![0x55u8; 64 * 1024]);
         let mut resp = Vec::new();
-        let rh = cipher.read_frame_into(&mut cli, &mut resp, 1024 * 1024).unwrap();
+        let rh = cipher
+            .read_frame_into(&mut cli, &mut resp, 1024 * 1024)
+            .unwrap();
         assert_eq!(rh.msg_type, MsgType::Error);
         assert_ne!(rh.flags & crate::protocol::FLAG_ADMISSION_ERR, 0);
         assert!(String::from_utf8_lossy(&resp).contains("exceeds cap"));
@@ -5739,7 +6465,10 @@ fn test_pass17_audit_regressions() {
         let key = [0x33u8; 32];
         let mut tx = crate::protocol::StreamCipher::new(key, SecurityMode::Aead, 0, true);
         let mut rx = crate::protocol::StreamCipher::new(key, SecurityMode::Aead, 0, false);
-        let mut w = ChunkedWriter { out: Vec::new(), step: 7 };
+        let mut w = ChunkedWriter {
+            out: Vec::new(),
+            step: 7,
+        };
         let orig = b"partial vectored IoSlice::advance_slices payload 0123456789".to_vec();
         let mut send_buf = orig.clone();
         tx.write_frame(
@@ -5766,7 +6495,9 @@ fn test_pass17_audit_regressions() {
 
     // (#15, #16, #17, #19) Natural-language parser Pass-17 regressions
     {
-        let p15 = crate::nl::parse_natural_tokens(&["pack ./data excluding cache, output, tmp".into()]).unwrap();
+        let p15 =
+            crate::nl::parse_natural_tokens(&["pack ./data excluding cache, output, tmp".into()])
+                .unwrap();
         let ex15: Vec<String> = p15
             .windows(2)
             .filter(|w| w[0] == "--exclude")
@@ -5774,14 +6505,24 @@ fn test_pass17_audit_regressions() {
             .collect();
         assert_eq!(ex15, vec!["cache", "output", "tmp"], "got {:?}", p15);
 
-        let p15_out = crate::nl::parse_natural_tokens(&["pack ./data excluding cache to ./backup.sqz".into()]).unwrap();
+        let p15_out =
+            crate::nl::parse_natural_tokens(
+                &["pack ./data excluding cache to ./backup.sqz".into()],
+            )
+            .unwrap();
         let ex15_out: Vec<String> = p15_out
             .windows(2)
             .filter(|w| w[0] == "--exclude")
             .map(|w| w[1].clone())
             .collect();
         assert_eq!(ex15_out, vec!["cache"]);
-        assert!(p15_out.windows(2).any(|w| w[0] == "-o" && w[1] == "./backup.sqz"), "got {:?}", p15_out);
+        assert!(
+            p15_out
+                .windows(2)
+                .any(|w| w[0] == "-o" && w[1] == "./backup.sqz"),
+            "got {:?}",
+            p15_out
+        );
 
         let nl_dir = dir.join("nl_mem_16");
         fs::create_dir_all(&nl_dir).unwrap();
@@ -5790,7 +6531,9 @@ fn test_pass17_audit_regressions() {
             &["compress \"report final\" using 2.5Q ram".into()],
             &nl_dir,
         )
-        .expect_err("malformed 2.5Q ram must fail memory validation instead of becoming input path");
+        .expect_err(
+            "malformed 2.5Q ram must fail memory validation instead of becoming input path",
+        );
         assert!(
             format!("{:#}", err16).contains("invalid memory limit"),
             "expected invalid memory limit error, got: {:#}",
@@ -5802,19 +6545,33 @@ fn test_pass17_audit_regressions() {
         )
         .unwrap();
         assert!(ok16.contains(&"report final".to_string()), "got {:?}", ok16);
-        assert!(ok16.windows(2).any(|w| w[0] == "--mem-limit" && w[1] == "2.5G"), "got {:?}", ok16);
+        assert!(
+            ok16.windows(2)
+                .any(|w| w[0] == "--mem-limit" && w[1] == "2.5G"),
+            "got {:?}",
+            ok16
+        );
 
-        let p17 = crate::nl::parse_natural_tokens(&["extract backup.sqz to restored and verify".into()]).unwrap();
+        let p17 =
+            crate::nl::parse_natural_tokens(&["extract backup.sqz to restored and verify".into()])
+                .unwrap();
         assert_eq!(
             p17,
             vec!["unpack", "backup.sqz", "-o", "restored"],
             "extract ... to restored and verify must retain -o restored"
         );
 
-        let p17_purpose = crate::nl::parse_natural_tokens(&["compress ./data to save space".into()]).unwrap();
-        assert!(!p17_purpose.contains(&"-o".to_string()), "purpose clause must not set -o, got {:?}", p17_purpose);
+        let p17_purpose =
+            crate::nl::parse_natural_tokens(&["compress ./data to save space".into()]).unwrap();
+        assert!(
+            !p17_purpose.contains(&"-o".to_string()),
+            "purpose clause must not set -o, got {:?}",
+            p17_purpose
+        );
 
-        let p19 = crate::nl::parse_natural_tokens(&["pack ./data excluding cache,\"old,logs\"".into()]).unwrap();
+        let p19 =
+            crate::nl::parse_natural_tokens(&["pack ./data excluding cache,\"old,logs\"".into()])
+                .unwrap();
         let ex19: Vec<String> = p19
             .windows(2)
             .filter(|w| w[0] == "--exclude")
@@ -5822,13 +6579,21 @@ fn test_pass17_audit_regressions() {
             .collect();
         assert_eq!(ex19, vec!["cache", "old,logs"], "got {:?}", p19);
 
-        let p19_join = crate::nl::parse_natural_tokens(&["compress \"./logs\"/audit.log".into()]).unwrap();
-        assert!(p19_join.contains(&"./logs/audit.log".to_string()), "got {:?}", p19_join);
+        let p19_join =
+            crate::nl::parse_natural_tokens(&["compress \"./logs\"/audit.log".into()]).unwrap();
+        assert!(
+            p19_join.contains(&"./logs/audit.log".to_string()),
+            "got {:?}",
+            p19_join
+        );
     }
 
     // (#24) MIT-NOTICES.txt includes rand_chacha, ppv-lite86, and zerocopy
     {
-        let notices = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("LICENSES/MIT-NOTICES.txt")).unwrap();
+        let notices = fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("LICENSES/MIT-NOTICES.txt"),
+        )
+        .unwrap();
         for crate_name in ["rand_chacha", "ppv-lite86", "zerocopy"] {
             assert!(
                 notices.contains(&format!("=== {} ", crate_name)),
@@ -5897,7 +6662,9 @@ fn test_pass18_audit_regressions() {
             wire_expand_zstd1_upto(&zstd_wrapped, orig_len).unwrap(),
             stored_slab
         );
-        assert!(wire_expand_zstd1_upto(&zstd_wrapped, stored_slab.len().saturating_sub(1)).is_err());
+        assert!(
+            wire_expand_zstd1_upto(&zstd_wrapped, stored_slab.len().saturating_sub(1)).is_err()
+        );
 
         let lz4_wrapped = lz4_flex::block::compress_prepend_size(&stored_slab);
         assert_eq!(
@@ -5980,15 +6747,21 @@ fn test_pass18_audit_regressions() {
                 is_dir: false,
             };
             let unpack_res = (|| -> anyhow::Result<()> {
-                let mut u = crate::archiver::MultiFileUnpacker::prepare(&existing_dest, &[entry], 5, true)?;
+                let mut u =
+                    crate::archiver::MultiFileUnpacker::prepare(&existing_dest, &[entry], 5, true)?;
                 u.write_slab(0, b"hello")?;
                 u.commit()?;
                 Ok(())
             })();
             // Restore parent permissions before assertions/cleanup
             let _ = fs::set_permissions(&search_parent, fs::Permissions::from_mode(0o755));
-            unpack_res.expect("extraction into existing destination under search-only parent must succeed");
-            assert_eq!(fs::read(existing_dest.join("sub/deep/hello.txt")).unwrap(), b"hello");
+            unpack_res.expect(
+                "extraction into existing destination under search-only parent must succeed",
+            );
+            assert_eq!(
+                fs::read(existing_dest.join("sub/deep/hello.txt")).unwrap(),
+                b"hello"
+            );
         }
     }
 
@@ -6034,7 +6807,8 @@ fn test_pass18_audit_regressions() {
             let (mut c1, _, _, _) = server_handshake(&mut s1, tok, false, &caps).unwrap();
             let mut rx1 = Vec::new();
             let (hb, h) = c1.read_frame_header(&mut s1).unwrap();
-            c1.read_frame_body_into(&mut s1, &hb, &h, &mut rx1, 16 * 1024 * 1024).unwrap();
+            c1.read_frame_body_into(&mut s1, &hb, &h, &mut rx1, 16 * 1024 * 1024)
+                .unwrap();
             let bad_hdr = FrameHeader {
                 msg_type: MsgType::ProbeResp,
                 codec: h.codec,
@@ -6071,11 +6845,16 @@ fn test_pass18_audit_regressions() {
             let (mut c2, _, _, _) = server_handshake(&mut s2, tok, false, &caps).unwrap();
             let mut rx2 = Vec::new();
             loop {
-                let Ok((hb2, h2)) = c2.read_frame_header(&mut s2) else { break; };
+                let Ok((hb2, h2)) = c2.read_frame_header(&mut s2) else {
+                    break;
+                };
                 if h2.msg_type == MsgType::Shutdown {
                     break;
                 }
-                if c2.read_frame_body_into(&mut s2, &hb2, &h2, &mut rx2, 16 * 1024 * 1024).is_err() {
+                if c2
+                    .read_frame_body_into(&mut s2, &hb2, &h2, &mut rx2, 16 * 1024 * 1024)
+                    .is_err()
+                {
                     break;
                 }
                 if h2.msg_type == MsgType::JobReq {
@@ -6196,17 +6975,22 @@ fn test_pass18_audit_regressions() {
                 };
                 let mut rx = Vec::new();
                 loop {
-                    let Ok((hb, h)) = c.read_frame_header(&mut s) else { break; };
+                    let Ok((hb, h)) = c.read_frame_header(&mut s) else {
+                        break;
+                    };
                     if h.msg_type == MsgType::Shutdown {
                         return;
                     }
-                    if c.read_frame_body_into(&mut s, &hb, &h, &mut rx, 16 * 1024 * 1024).is_err() {
+                    if c.read_frame_body_into(&mut s, &hb, &h, &mut rx, 16 * 1024 * 1024)
+                        .is_err()
+                    {
                         break;
                     }
                     if h.msg_type == MsgType::JobReq {
                         if h.chunk_id < 4 {
                             rejected_s1.lock().unwrap().push(h.chunk_id);
-                            let mut err_bytes = b"job slab budget exceeds worker hard memory limit".to_vec();
+                            let mut err_bytes =
+                                b"job slab budget exceeds worker hard memory limit".to_vec();
                             let eh = FrameHeader {
                                 msg_type: MsgType::Error,
                                 codec: h.codec,
@@ -6254,7 +7038,9 @@ fn test_pass18_audit_regressions() {
             // (with bounded deadline so any regression fails cleanly at assertions instead of hanging).
             let gate_deadline = std::time::Instant::now() + Duration::from_secs(3);
             while std::time::Instant::now() < gate_deadline {
-                if completed_s2.load(Ordering::Acquire) >= 1 && rejected_s2.lock().unwrap().len() >= 4 {
+                if completed_s2.load(Ordering::Acquire) >= 1
+                    && rejected_s2.lock().unwrap().len() >= 4
+                {
                     break;
                 }
                 thread::sleep(Duration::from_millis(5));
@@ -6264,11 +7050,15 @@ fn test_pass18_audit_regressions() {
             };
             let mut rx = Vec::new();
             loop {
-                let Ok((hb, h)) = c.read_frame_header(&mut s) else { break; };
+                let Ok((hb, h)) = c.read_frame_header(&mut s) else {
+                    break;
+                };
                 if h.msg_type == MsgType::Shutdown {
                     break;
                 }
-                if c.read_frame_body_into(&mut s, &hb, &h, &mut rx, 16 * 1024 * 1024).is_err() {
+                if c.read_frame_body_into(&mut s, &hb, &h, &mut rx, 16 * 1024 * 1024)
+                    .is_err()
+                {
                     break;
                 }
                 if h.msg_type == MsgType::JobReq {
@@ -6389,7 +7179,8 @@ fn test_pass18_audit_regressions() {
         .unwrap();
         assert!(p21.contains(&"--local".to_string()), "got {:?}", p21);
         assert!(
-            p21.windows(2).any(|w| w[0] == "--local-threads" && w[1] == "50%"),
+            p21.windows(2)
+                .any(|w| w[0] == "--local-threads" && w[1] == "50%"),
             "got {:?}",
             p21
         );
@@ -6416,9 +7207,13 @@ fn test_pass19_audit_regressions() {
     use crate::archiver::MultiFileUnpacker;
     use crate::codec::{codec_compress_output_bound, compress_block, decompress_block};
     use crate::container::PackedFileEntry;
-    use crate::protocol::{DeadlineTcp, FrameHeader, MsgType, SecurityMode, WireCodec, WorkerCaps, server_handshake};
+    use crate::protocol::{
+        DeadlineTcp, FrameHeader, MsgType, SecurityMode, WireCodec, WorkerCaps, server_handshake,
+    };
     use crate::resource::{NodeSpec, ProbedNode};
-    use crate::scheduler::{CompressParams, DecompressParams, ScheduleMode, run_compress, run_decompress};
+    use crate::scheduler::{
+        CompressParams, DecompressParams, ScheduleMode, run_compress, run_decompress,
+    };
     use crate::worker::{compute_wire_decompress_slab_bound, compute_worker_job_budget_bytes};
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
@@ -6435,7 +7230,8 @@ fn test_pass19_audit_regressions() {
         fs::create_dir_all(root.join("cache/old")).unwrap();
         fs::write(root.join("cache/old/keep.txt"), b"keep").unwrap();
         fs::write(root.join("cache\\old"), b"literal_bs").unwrap();
-        let plan = crate::archiver::build_pack_plan(&root, &[], &["cache\\old".to_string()]).unwrap();
+        let plan =
+            crate::archiver::build_pack_plan(&root, &[], &["cache\\old".to_string()]).unwrap();
         let rels: Vec<&str> = plan.files.iter().map(|f| f.rel_path.as_str()).collect();
         assert!(
             rels.contains(&"cache/old/keep.txt"),
@@ -6452,7 +7248,11 @@ fn test_pass19_audit_regressions() {
     // (#2) Deep directory unpack commits and syncs created parent directories via compact index tracking
     {
         let out_dir = dir.join("deep_unpack");
-        let deep_path = (0..12).map(|i| format!("d{}", i)).collect::<Vec<_>>().join("/") + "/leaf.txt";
+        let deep_path = (0..12)
+            .map(|i| format!("d{}", i))
+            .collect::<Vec<_>>()
+            .join("/")
+            + "/leaf.txt";
         let entries = vec![PackedFileEntry {
             rel_path: deep_path.clone(),
             stream_offset: 0,
@@ -6487,13 +7287,26 @@ fn test_pass19_audit_regressions() {
                 0,
             )
         };
-        assert!(opath_fd >= 0, "O_PATH open on 0300 dir must succeed on Linux");
+        assert!(
+            opath_fd >= 0,
+            "O_PATH open on 0300 dir must succeed on Linux"
+        );
         let opath_f = unsafe { fs::File::from_raw_fd(opath_fd) };
-        crate::archiver::linux_apply_and_verify_new_dir_permissions(None, &opath_f, true, "no_read_dir")
-            .expect("O_PATH /proc/self/fd retry must restore permissions on 0300 dir");
+        crate::archiver::linux_apply_and_verify_new_dir_permissions(
+            None,
+            &opath_f,
+            true,
+            "no_read_dir",
+        )
+        .expect("O_PATH /proc/self/fd retry must restore permissions on 0300 dir");
         drop(opath_f);
         let mode = fs::metadata(&child).unwrap().permissions().mode() & 0o777;
-        assert_ne!(mode & 0o400, 0, "restored dir should have owner-read again (got {:04o})", mode);
+        assert_ne!(
+            mode & 0o400,
+            0,
+            "restored dir should have owner-read again (got {:04o})",
+            mode
+        );
     }
 
     // (#6) Remote decode returning right-length corrupted bytes (xxh3 mismatch) fails before claiming chunk,
@@ -6688,8 +7501,7 @@ fn test_pass19_audit_regressions() {
         assert_eq!(
             local_won, summary.chunks,
             "Pass-20 #8: local fallback MUST win all chunks including rejected chunk {} (stats={:?})",
-            rejected_cid,
-            summary.node_stats
+            rejected_cid, summary.node_stats
         );
         assert_eq!(fs::read(&out).unwrap(), orig);
     }
@@ -6754,7 +7566,10 @@ fn test_pass19_audit_regressions() {
         }
         let expired_dl = std::time::Instant::now() - Duration::from_millis(1);
         let d_exp = DeadlineTcp::new(&mut cli, expired_dl, "p19 expired");
-        assert_eq!(d_exp.verify_not_expired().unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+        assert_eq!(
+            d_exp.verify_not_expired().unwrap_err().kind(),
+            std::io::ErrorKind::TimedOut
+        );
         peer.join().unwrap();
     }
 
@@ -6779,7 +7594,8 @@ fn test_pass19_audit_regressions() {
     // (#16 & #17) NL parser rejects unquoted `to verify locally` as explicit -o and rejects unquoted `excluding locally`
     {
         let toks = |s: &str| -> Vec<String> { vec![s.to_string()] };
-        let p16_bad = crate::nl::parse_natural_tokens(&toks("decompress report.sqz to verify locally"));
+        let p16_bad =
+            crate::nl::parse_natural_tokens(&toks("decompress report.sqz to verify locally"));
         if let Ok(args) = &p16_bad {
             assert!(
                 !args.windows(2).any(|w| w[0] == "-o" && w[1] == "verify"),
@@ -6787,36 +7603,61 @@ fn test_pass19_audit_regressions() {
                 args
             );
         }
-        let p16_ok = crate::nl::parse_natural_tokens(&toks("decompress report.sqz to restored locally")).unwrap();
-        assert!(p16_ok.windows(2).any(|w| w[0] == "-o" && w[1] == "restored"), "got {:?}", p16_ok);
+        let p16_ok =
+            crate::nl::parse_natural_tokens(&toks("decompress report.sqz to restored locally"))
+                .unwrap();
+        assert!(
+            p16_ok
+                .windows(2)
+                .any(|w| w[0] == "-o" && w[1] == "restored"),
+            "got {:?}",
+            p16_ok
+        );
         assert!(p16_ok.contains(&"--local".to_string()), "got {:?}", p16_ok);
-        let p16_quoted = crate::nl::parse_natural_tokens(&toks("decompress report.sqz to \"verify\" locally")).unwrap();
-        assert!(p16_quoted.windows(2).any(|w| w[0] == "-o" && w[1] == "verify"), "got {:?}", p16_quoted);
-        assert!(p16_quoted.contains(&"--local".to_string()), "got {:?}", p16_quoted);
+        let p16_quoted =
+            crate::nl::parse_natural_tokens(&toks("decompress report.sqz to \"verify\" locally"))
+                .unwrap();
+        assert!(
+            p16_quoted
+                .windows(2)
+                .any(|w| w[0] == "-o" && w[1] == "verify"),
+            "got {:?}",
+            p16_quoted
+        );
+        assert!(
+            p16_quoted.contains(&"--local".to_string()),
+            "got {:?}",
+            p16_quoted
+        );
 
         assert!(
             crate::nl::parse_natural_tokens(&toks("pack ./data excluding locally")).is_err(),
             "unquoted 'excluding locally' must be rejected as incomplete exclusion"
         );
-        let p17_quoted = crate::nl::parse_natural_tokens(&toks("pack ./data excluding \"locally\"")).unwrap();
-        assert!(p17_quoted.windows(2).any(|w| w[0] == "--exclude" && w[1] == "locally"), "got {:?}", p17_quoted);
+        let p17_quoted =
+            crate::nl::parse_natural_tokens(&toks("pack ./data excluding \"locally\"")).unwrap();
+        assert!(
+            p17_quoted
+                .windows(2)
+                .any(|w| w[0] == "--exclude" && w[1] == "locally"),
+            "got {:?}",
+            p17_quoted
+        );
     }
 }
 
 #[test]
 fn test_pass20_audit_regressions() {
     use crate::codec::{CodecId, compress_block};
-    use crate::container::read_manifest;
     #[cfg(unix)]
     use crate::container::PackedFileEntry;
+    use crate::container::read_manifest;
     use crate::pool::{BudgetAcquireOutcome, ByteBudget};
     use crate::protocol::{SecurityMode, WireCodec, WorkerCaps};
     use crate::resource::{NodeSpec, ProbedNode};
-    use crate::scheduler::{
-        DecompressParams, ScheduleMode, run_decompress,
-    };
     #[cfg(unix)]
     use crate::scheduler::StagedSingleFile;
+    use crate::scheduler::{DecompressParams, ScheduleMode, run_decompress};
     #[cfg(unix)]
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
@@ -6824,27 +7665,29 @@ fn test_pass20_audit_regressions() {
     let dir = temp_test_dir("pass20_audit");
 
     // Helper to build a 1-frame Zstd Seekable archive with custom descriptor byte & optional checksum.
-    let build_zst_seekable = |path: &Path, payload: &[u8], descriptor: u8, override_cksum: Option<u32>| {
-        let frame = compress_block(CodecId::Zstd, 3, payload).unwrap();
-        let has_ck = (descriptor & 0x80) != 0;
-        let entry_sz: u32 = if has_ck { 12 } else { 8 };
-        let skippable_payload_len: u32 = entry_sz + 9;
-        let mut out = Vec::new();
-        out.extend_from_slice(&frame);
-        out.extend_from_slice(&0x184D2A5Eu32.to_le_bytes());
-        out.extend_from_slice(&skippable_payload_len.to_le_bytes());
-        out.extend_from_slice(&(frame.len() as u32).to_le_bytes());
-        out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-        if has_ck {
-            let ck = override_cksum
-                .unwrap_or_else(|| (xxhash_rust::xxh64::xxh64(payload, 0) & 0xFFFF_FFFF) as u32);
-            out.extend_from_slice(&ck.to_le_bytes());
-        }
-        out.extend_from_slice(&1u32.to_le_bytes());
-        out.push(descriptor);
-        out.extend_from_slice(&0x8F92EAB1u32.to_le_bytes());
-        fs::write(path, &out).unwrap();
-    };
+    let build_zst_seekable =
+        |path: &Path, payload: &[u8], descriptor: u8, override_cksum: Option<u32>| {
+            let frame = compress_block(CodecId::Zstd, 3, payload).unwrap();
+            let has_ck = (descriptor & 0x80) != 0;
+            let entry_sz: u32 = if has_ck { 12 } else { 8 };
+            let skippable_payload_len: u32 = entry_sz + 9;
+            let mut out = Vec::new();
+            out.extend_from_slice(&frame);
+            out.extend_from_slice(&0x184D2A5Eu32.to_le_bytes());
+            out.extend_from_slice(&skippable_payload_len.to_le_bytes());
+            out.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+            out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+            if has_ck {
+                let ck = override_cksum.unwrap_or_else(|| {
+                    (xxhash_rust::xxh64::xxh64(payload, 0) & 0xFFFF_FFFF) as u32
+                });
+                out.extend_from_slice(&ck.to_le_bytes());
+            }
+            out.extend_from_slice(&1u32.to_le_bytes());
+            out.push(descriptor);
+            out.extend_from_slice(&0x8F92EAB1u32.to_le_bytes());
+            fs::write(path, &out).unwrap();
+        };
 
     // (#1 & #2) Zstd Seekable descriptor reserved bits (6..2) rejected; unused bits (1..0) ignored;
     //           checksum flag (bit 7) validated against low 32 bits of XXH64!
@@ -6901,7 +7744,8 @@ fn test_pass20_audit_regressions() {
         assert_eq!(fs::read(&out_ok).unwrap(), payload);
 
         let zst_ck_bad = dir.join("cksum_bad.zst");
-        let wrong_ck = ((xxhash_rust::xxh64::xxh64(&payload, 0) & 0xFFFF_FFFF) as u32) ^ 0xDEAD_BEEF;
+        let wrong_ck =
+            ((xxhash_rust::xxh64::xxh64(&payload, 0) & 0xFFFF_FFFF) as u32) ^ 0xDEAD_BEEF;
         build_zst_seekable(&zst_ck_bad, &payload, 0x80, Some(wrong_ck));
         let out_bad = dir.join("cksum_bad.bin");
         let bad_res = run_decompress(DecompressParams {
@@ -6922,7 +7766,10 @@ fn test_pass20_audit_regressions() {
             bad_res.is_err(),
             "Pass-20 #2: mismatched Zstd Seekable XXH64 checksum MUST fail before publication"
         );
-        assert!(!out_bad.exists(), "failed Zstd Seekable checksum MUST NOT publish output");
+        assert!(
+            !out_bad.exists(),
+            "failed Zstd Seekable checksum MUST NOT publish output"
+        );
     }
 
     // (#16) ByteBudget::acquire_until checks should_abort BEFORE granting uncontended memory
@@ -6940,26 +7787,75 @@ fn test_pass20_audit_regressions() {
     {
         let toks = |s: &str| -> Vec<String> { vec![s.to_string()] };
 
-        let p17a = crate::nl::parse_natural_tokens(&toks("pack ./data excluding cache, output locally")).unwrap();
-        assert!(p17a.windows(2).any(|w| w[0] == "--exclude" && w[1] == "cache"), "got {:?}", p17a);
-        assert!(p17a.windows(2).any(|w| w[0] == "--exclude" && w[1] == "output"), "got {:?}", p17a);
+        let p17a =
+            crate::nl::parse_natural_tokens(&toks("pack ./data excluding cache, output locally"))
+                .unwrap();
+        assert!(
+            p17a.windows(2)
+                .any(|w| w[0] == "--exclude" && w[1] == "cache"),
+            "got {:?}",
+            p17a
+        );
+        assert!(
+            p17a.windows(2)
+                .any(|w| w[0] == "--exclude" && w[1] == "output"),
+            "got {:?}",
+            p17a
+        );
         assert!(p17a.contains(&"--local".to_string()), "got {:?}", p17a);
-        assert!(!p17a.windows(2).any(|w| w[0] == "-o" && w[1] == "locally"), "got {:?}", p17a);
+        assert!(
+            !p17a.windows(2).any(|w| w[0] == "-o" && w[1] == "locally"),
+            "got {:?}",
+            p17a
+        );
 
-        let p17b = crate::nl::parse_natural_tokens(&toks("pack ./data excluding cache, output to ./result.sqz")).unwrap();
-        assert!(p17b.windows(2).any(|w| w[0] == "--exclude" && w[1] == "cache"), "got {:?}", p17b);
-        assert!(p17b.windows(2).any(|w| w[0] == "-o" && w[1] == "./result.sqz"), "got {:?}", p17b);
+        let p17b = crate::nl::parse_natural_tokens(&toks(
+            "pack ./data excluding cache, output to ./result.sqz",
+        ))
+        .unwrap();
+        assert!(
+            p17b.windows(2)
+                .any(|w| w[0] == "--exclude" && w[1] == "cache"),
+            "got {:?}",
+            p17b
+        );
+        assert!(
+            p17b.windows(2)
+                .any(|w| w[0] == "-o" && w[1] == "./result.sqz"),
+            "got {:?}",
+            p17b
+        );
 
         let existing_dir = dir.join("data");
         fs::create_dir_all(&existing_dir).unwrap();
-        let p18 = crate::nl::parse_natural_tokens_in_dir(&toks("pack ./data \"inspect\""), &dir).unwrap();
-        assert_eq!(p18.first().map(|s| s.as_str()), Some("pack"), "Pass-20 #18: got {:?}", p18);
+        let p18 =
+            crate::nl::parse_natural_tokens_in_dir(&toks("pack ./data \"inspect\""), &dir).unwrap();
+        assert_eq!(
+            p18.first().map(|s| s.as_str()),
+            Some("pack"),
+            "Pass-20 #18: got {:?}",
+            p18
+        );
 
-        let p20a = crate::nl::parse_natural_tokens(&toks("extract backup.sqz to local locally")).unwrap();
-        assert!(p20a.windows(2).any(|w| w[0] == "-o" && w[1] == "local"), "Pass-20 #20: got {:?}", p20a);
-        assert!(p20a.contains(&"--local".to_string()), "Pass-20 #20: got {:?}", p20a);
-        let p20b = crate::nl::parse_natural_tokens(&toks("extract backup.sqz to save space")).unwrap();
-        assert!(!p20b.windows(2).any(|w| w[0] == "-o" && w[1] == "save"), "Pass-20 #20: got {:?}", p20b);
+        let p20a =
+            crate::nl::parse_natural_tokens(&toks("extract backup.sqz to local locally")).unwrap();
+        assert!(
+            p20a.windows(2).any(|w| w[0] == "-o" && w[1] == "local"),
+            "Pass-20 #20: got {:?}",
+            p20a
+        );
+        assert!(
+            p20a.contains(&"--local".to_string()),
+            "Pass-20 #20: got {:?}",
+            p20a
+        );
+        let p20b =
+            crate::nl::parse_natural_tokens(&toks("extract backup.sqz to save space")).unwrap();
+        assert!(
+            !p20b.windows(2).any(|w| w[0] == "-o" && w[1] == "save"),
+            "Pass-20 #20: got {:?}",
+            p20b
+        );
     }
 
     // (#5, #6, #11, #12, #13) Unix path/permission/parent-control/non-UTF-8 symlink regressions
@@ -6992,7 +7888,9 @@ fn test_pass20_audit_regressions() {
                 staged.publish_with_after_sync_hook(None)
             })();
             let _ = fs::set_permissions(&dir0300, fs::Permissions::from_mode(0o700));
-            res0300.expect("Pass-20 #13: single-file output inside 0300 directory must succeed on Linux");
+            res0300.expect(
+                "Pass-20 #13: single-file output inside 0300 directory must succeed on Linux",
+            );
             assert_eq!(fs::read(&out0300).unwrap(), b"mode-0300-ok");
         }
 
@@ -7012,8 +7910,14 @@ fn test_pass20_audit_regressions() {
                 rot_res.is_err(),
                 "Pass-20 #11: rotating output parent during sync_all MUST fail closed before publication"
             );
-            assert!(!out_live.exists(), "must not publish into replacement directory");
-            assert!(!rotated_dir.join("result.bin").exists(), "must not publish into renamed original directory");
+            assert!(
+                !out_live.exists(),
+                "must not publish into replacement directory"
+            );
+            assert!(
+                !rotated_dir.join("result.bin").exists(),
+                "must not publish into renamed original directory"
+            );
         }
 
         // (#5) Uncontrolled existing `0777` destination refuses extraction BEFORE creating archive member directory `sub`!
@@ -7022,8 +7926,20 @@ fn test_pass20_audit_regressions() {
             fs::create_dir_all(&open_dest).unwrap();
             fs::set_permissions(&open_dest, fs::Permissions::from_mode(0o777)).unwrap();
             let members = vec![
-                PackedFileEntry { rel_path: "sub".into(), stream_offset: 0, size: 0, mtime_secs: 0, is_dir: true },
-                PackedFileEntry { rel_path: "root.txt".into(), stream_offset: 0, size: 4, mtime_secs: 0, is_dir: false },
+                PackedFileEntry {
+                    rel_path: "sub".into(),
+                    stream_offset: 0,
+                    size: 0,
+                    mtime_secs: 0,
+                    is_dir: true,
+                },
+                PackedFileEntry {
+                    rel_path: "root.txt".into(),
+                    stream_offset: 0,
+                    size: 4,
+                    mtime_secs: 0,
+                    is_dir: false,
+                },
             ];
             let prep = crate::archiver::MultiFileUnpacker::prepare(&open_dest, &members, 4, true);
             let err_msg = format!("{:#}", prep.err().expect("Pass-20 #5 / Pass-21 #6: 0777 destination must refuse unpack even with allow_overwrite=true"));
@@ -7045,7 +7961,8 @@ fn test_pass20_audit_regressions() {
             fs::create_dir_all(&src_sym).unwrap();
             fs::write(src_sym.join("good.txt"), b"ok").unwrap();
             let bad_sym_name = OsStr::from_bytes(b"link_\xff_bad");
-            std::os::unix::fs::symlink(src_sym.join("good.txt"), src_sym.join(bad_sym_name)).unwrap();
+            std::os::unix::fs::symlink(src_sym.join("good.txt"), src_sym.join(bad_sym_name))
+                .unwrap();
             let plan_ok = crate::archiver::build_pack_plan(&src_sym, &[], &[])
                 .expect("Pass-20 #6: non-UTF-8 symlink MUST be skipped cleanly during pack");
             assert_eq!(plan_ok.files.len(), 1);
@@ -7195,11 +8112,17 @@ fn test_pass21_audit_regressions() {
         fs::write(nl_dir.join("the"), b"file named the").unwrap();
         fs::write(nl_dir.join("backup"), b"file named backup").unwrap();
 
-        let ex_in = crate::nl::parse_natural_tokens_in_dir(&["compress exclude".into()], &nl_dir).unwrap();
+        let ex_in =
+            crate::nl::parse_natural_tokens_in_dir(&["compress exclude".into()], &nl_dir).unwrap();
         assert_eq!(ex_in, vec!["compress", "exclude"]);
-        assert!(crate::nl::parse_natural_tokens_in_dir(&["pack ./data excluding".into()], &nl_dir).is_err());
+        assert!(
+            crate::nl::parse_natural_tokens_in_dir(&["pack ./data excluding".into()], &nl_dir)
+                .is_err()
+        );
 
-        let open_res = crate::nl::parse_natural_tokens_in_dir(&["open the archive backup".into()], &nl_dir).unwrap();
+        let open_res =
+            crate::nl::parse_natural_tokens_in_dir(&["open the archive backup".into()], &nl_dir)
+                .unwrap();
         assert_eq!(open_res, vec!["unpack", "backup"]);
 
         let out_ex = crate::nl::parse_natural_tokens_in_dir(
@@ -7207,12 +8130,25 @@ fn test_pass21_audit_regressions() {
             &nl_dir,
         )
         .unwrap();
-        assert!(out_ex.windows(2).any(|w| w == ["-o", "./out.sqz"]), "got: {:?}", out_ex);
-        assert!(out_ex.windows(2).any(|w| w == ["--exclude", "cache"]), "got: {:?}", out_ex);
-        assert!(out_ex.windows(2).any(|w| w == ["--exclude", "output"]), "got: {:?}", out_ex);
+        assert!(
+            out_ex.windows(2).any(|w| w == ["-o", "./out.sqz"]),
+            "got: {:?}",
+            out_ex
+        );
+        assert!(
+            out_ex.windows(2).any(|w| w == ["--exclude", "cache"]),
+            "got: {:?}",
+            out_ex
+        );
+        assert!(
+            out_ex.windows(2).any(|w| w == ["--exclude", "output"]),
+            "got: {:?}",
+            out_ex
+        );
 
         assert!(
-            crate::nl::parse_natural_tokens_in_dir(&["pack ./data using 4x cpu".into()], &nl_dir).is_err(),
+            crate::nl::parse_natural_tokens_in_dir(&["pack ./data using 4x cpu".into()], &nl_dir)
+                .is_err(),
             "Pass-21 #15: `using 4x cpu` MUST be rejected as malformed CPU count"
         );
 
@@ -7228,7 +8164,11 @@ fn test_pass21_audit_regressions() {
             &nl_dir,
         )
         .unwrap();
-        assert!(quoted_dash.windows(2).any(|w| w == ["--exclude", "cache"]), "got: {:?}", quoted_dash);
+        assert!(
+            quoted_dash.windows(2).any(|w| w == ["--exclude", "cache"]),
+            "got: {:?}",
+            quoted_dash
+        );
         assert!(
             quoted_dash.iter().any(|a| a == "--exclude=-scratch"),
             "Pass-21 #17: Quoted dash-prefixed exclusion MUST emit --exclude=-scratch (got: {:?})",
@@ -7240,25 +8180,59 @@ fn test_pass21_audit_regressions() {
             &nl_dir,
         )
         .unwrap();
-        assert!(loc_comma.iter().any(|a| a == "--local"), "Pass-21 #18: got {:?}", loc_comma);
-        assert!(loc_comma.windows(2).any(|w| w == ["-o", "./archive.sqz"]), "Pass-21 #18: got {:?}", loc_comma);
-        assert!(!loc_comma.windows(2).any(|w| w == ["--exclude", "locally"]), "Pass-21 #18: got {:?}", loc_comma);
+        assert!(
+            loc_comma.iter().any(|a| a == "--local"),
+            "Pass-21 #18: got {:?}",
+            loc_comma
+        );
+        assert!(
+            loc_comma.windows(2).any(|w| w == ["-o", "./archive.sqz"]),
+            "Pass-21 #18: got {:?}",
+            loc_comma
+        );
+        assert!(
+            !loc_comma.windows(2).any(|w| w == ["--exclude", "locally"]),
+            "Pass-21 #18: got {:?}",
+            loc_comma
+        );
 
         let quoted_loc = crate::nl::parse_natural_tokens_in_dir(
             &["pack ./data excluding cache, \"locally\", into ./archive.sqz".into()],
             &nl_dir,
         )
         .unwrap();
-        assert!(quoted_loc.windows(2).any(|w| w == ["--exclude", "locally"]), "Pass-21 #18 quoted: got {:?}", quoted_loc);
-        assert!(!quoted_loc.iter().any(|a| a == "--local"), "Pass-21 #18 quoted: got {:?}", quoted_loc);
+        assert!(
+            quoted_loc.windows(2).any(|w| w == ["--exclude", "locally"]),
+            "Pass-21 #18 quoted: got {:?}",
+            quoted_loc
+        );
+        assert!(
+            !quoted_loc.iter().any(|a| a == "--local"),
+            "Pass-21 #18 quoted: got {:?}",
+            quoted_loc
+        );
     }
 
     // (#24) Third-party notices include aead 0.5.2 MIT notice
     {
-        let mit = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/LICENSES/MIT-NOTICES.txt")).unwrap();
-        let notices = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/THIRD_PARTY_NOTICES.md")).unwrap();
-        assert!(mit.contains("=== aead 0.5.2"), "Pass-21 #24: MIT-NOTICES.txt must include aead 0.5.2");
-        assert!(notices.contains("`aead`"), "Pass-21 #24: THIRD_PARTY_NOTICES.md must list aead");
+        let mit = fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/LICENSES/MIT-NOTICES.txt"
+        ))
+        .unwrap();
+        let notices = fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/THIRD_PARTY_NOTICES.md"
+        ))
+        .unwrap();
+        assert!(
+            mit.contains("=== aead 0.5.2"),
+            "Pass-21 #24: MIT-NOTICES.txt must include aead 0.5.2"
+        );
+        assert!(
+            notices.contains("`aead`"),
+            "Pass-21 #24: THIRD_PARTY_NOTICES.md must list aead"
+        );
     }
 }
 
@@ -7280,28 +8254,47 @@ fn test_pass22_audit_regressions() {
             mtime_secs: 0,
         }];
         {
-            let unpacker = crate::archiver::MultiFileUnpacker::prepare(&restore_dir, &entries, 5, true).unwrap();
+            let unpacker =
+                crate::archiver::MultiFileUnpacker::prepare(&restore_dir, &entries, 5, true)
+                    .unwrap();
             assert!(restore_dir.is_dir());
             assert!(nested.is_dir());
             assert!(new_parent.is_dir());
             // Drop without commit (simulates pre-publication decode/staging failure).
             drop(unpacker);
         }
-        assert!(!restore_dir.exists(), "Pass-22 #2: created restore root must be cleaned up");
-        assert!(!nested.exists(), "Pass-22 #2: created intermediate ancestor must be cleaned up");
-        assert!(!new_parent.exists(), "Pass-22 #2: created top ancestor must be cleaned up");
+        assert!(
+            !restore_dir.exists(),
+            "Pass-22 #2: created restore root must be cleaned up"
+        );
+        assert!(
+            !nested.exists(),
+            "Pass-22 #2: created intermediate ancestor must be cleaned up"
+        );
+        assert!(
+            !new_parent.exists(),
+            "Pass-22 #2: created top ancestor must be cleaned up"
+        );
 
         // Non-empty ancestor must NOT be removed when an unrelated file appears before abort.
         let keep_parent = dir.join("p22_keep_parent");
         let keep_restore = keep_parent.join("restore");
         let keep_file = keep_parent.join("unrelated.txt");
         {
-            let unpacker = crate::archiver::MultiFileUnpacker::prepare(&keep_restore, &entries, 5, true).unwrap();
+            let unpacker =
+                crate::archiver::MultiFileUnpacker::prepare(&keep_restore, &entries, 5, true)
+                    .unwrap();
             fs::write(&keep_file, b"keep-me").unwrap();
             drop(unpacker);
         }
-        assert!(!keep_restore.exists(), "Pass-22 #2: empty restore root must still be removed");
-        assert!(keep_parent.is_dir(), "Pass-22 #2: non-empty created ancestor must be preserved");
+        assert!(
+            !keep_restore.exists(),
+            "Pass-22 #2: empty restore root must still be removed"
+        );
+        assert!(
+            keep_parent.is_dir(),
+            "Pass-22 #2: non-empty created ancestor must be preserved"
+        );
         assert_eq!(fs::read(&keep_file).unwrap(), b"keep-me");
     }
 
@@ -7322,7 +8315,8 @@ fn test_pass22_audit_regressions() {
             mtime_secs: 0,
         }];
         let res: anyhow::Result<()> = (|| {
-            let mut unpacker = crate::archiver::MultiFileUnpacker::prepare(&out_dir, &entries, 10, true)?;
+            let mut unpacker =
+                crate::archiver::MultiFileUnpacker::prepare(&out_dir, &entries, 10, true)?;
             unpacker.write_slab(0, b"new-secret")?;
             unpacker.commit()?;
             Ok(())
@@ -7330,7 +8324,10 @@ fn test_pass22_audit_regressions() {
         let mode_after = fs::symlink_metadata(&target).unwrap().permissions().mode() & 0o777;
         let _ = fs::set_permissions(&target, fs::Permissions::from_mode(0o600));
         res.expect("Pass-22 #3: multi-file overwrite of mode-0200 file must succeed without requiring O_RDONLY");
-        assert_eq!(mode_after, 0o200, "Pass-22 #3: destination mode 0200 must be preserved");
+        assert_eq!(
+            mode_after, 0o200,
+            "Pass-22 #3: destination mode 0200 must be preserved"
+        );
         assert_eq!(fs::read(&target).unwrap(), b"new-secret");
     }
 
@@ -7438,15 +8435,22 @@ fn test_pass22_audit_regressions() {
             b"config_version = 2\n",
             true,
         );
-        assert!(res.is_err(), "Pass-22 #14: trailing separator config output path must be rejected");
+        assert!(
+            res.is_err(),
+            "Pass-22 #14: trailing separator config output path must be rejected"
+        );
         assert_eq!(
             fs::read(&fresh_file).unwrap(),
             b"original-fresh-file",
             "Pass-22 #14: existing regular file 'fresh' must NOT be modified by rejected 'fresh/' with --force"
         );
         let ok_file = dir.join("fresh_ok");
-        crate::resource::write_private_file_atomic(&ok_file, b"config_version = 2\n", false).unwrap();
-        assert_eq!(fs::read_to_string(&ok_file).unwrap(), "config_version = 2\n");
+        crate::resource::write_private_file_atomic(&ok_file, b"config_version = 2\n", false)
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(&ok_file).unwrap(),
+            "config_version = 2\n"
+        );
     }
 
     // (#15, #16, #17, #18) NL parser regressions
@@ -7456,7 +8460,12 @@ fn test_pass22_audit_regressions() {
 
         // #15: Dash-prefixed exclusion accepted in separate-argument AND single-sentence form
         let sep_dash = crate::nl::parse_natural_tokens_in_dir(
-            &["pack".into(), "./data".into(), "excluding".into(), "-cache".into()],
+            &[
+                "pack".into(),
+                "./data".into(),
+                "excluding".into(),
+                "-cache".into(),
+            ],
             &nl_dir,
         )
         .unwrap();
@@ -7467,7 +8476,12 @@ fn test_pass22_audit_regressions() {
         );
         assert!(
             crate::nl::parse_natural_tokens_in_dir(
-                &["pack".into(), "./data".into(), "excluding".into(), "locally".into()],
+                &[
+                    "pack".into(),
+                    "./data".into(),
+                    "excluding".into(),
+                    "locally".into()
+                ],
                 &nl_dir,
             )
             .is_err(),
@@ -7524,18 +8538,42 @@ fn test_pass22_audit_regressions() {
             &nl_dir,
         )
         .unwrap();
-        assert!(ex_and.windows(2).any(|w| w == ["--exclude", "cache"]), "got {:?}", ex_and);
-        assert!(ex_and.windows(2).any(|w| w == ["--exclude", "output"]), "got {:?}", ex_and);
-        assert!(ex_and.windows(2).any(|w| w == ["--exclude", "logs"]), "got {:?}", ex_and);
-        assert!(!ex_and.windows(2).any(|w| w[0] == "-o"), "Pass-22 #18: must not emit -o and (got {:?})", ex_and);
+        assert!(
+            ex_and.windows(2).any(|w| w == ["--exclude", "cache"]),
+            "got {:?}",
+            ex_and
+        );
+        assert!(
+            ex_and.windows(2).any(|w| w == ["--exclude", "output"]),
+            "got {:?}",
+            ex_and
+        );
+        assert!(
+            ex_and.windows(2).any(|w| w == ["--exclude", "logs"]),
+            "got {:?}",
+            ex_and
+        );
+        assert!(
+            !ex_and.windows(2).any(|w| w[0] == "-o"),
+            "Pass-22 #18: must not emit -o and (got {:?})",
+            ex_and
+        );
 
         let ex_out_to = crate::nl::parse_natural_tokens_in_dir(
             &["pack ./data excluding cache output to ./backup.sqz".into()],
             &nl_dir,
         )
         .unwrap();
-        assert!(ex_out_to.windows(2).any(|w| w == ["--exclude", "cache"]), "got {:?}", ex_out_to);
-        assert!(ex_out_to.windows(2).any(|w| w == ["-o", "./backup.sqz"]), "got {:?}", ex_out_to);
+        assert!(
+            ex_out_to.windows(2).any(|w| w == ["--exclude", "cache"]),
+            "got {:?}",
+            ex_out_to
+        );
+        assert!(
+            ex_out_to.windows(2).any(|w| w == ["-o", "./backup.sqz"]),
+            "got {:?}",
+            ex_out_to
+        );
     }
 }
 
@@ -7561,13 +8599,19 @@ fn test_pass23_audit_regressions() {
         fs::set_permissions(&parent_0300, fs::Permissions::from_mode(0o300)).unwrap();
         let new_root = parent_0300.join("restored_root");
         let unpack_res = (|| -> anyhow::Result<()> {
-            let mut u = crate::archiver::MultiFileUnpacker::prepare(&new_root, &entries, payload.len() as u64, false)?;
+            let mut u = crate::archiver::MultiFileUnpacker::prepare(
+                &new_root,
+                &entries,
+                payload.len() as u64,
+                false,
+            )?;
             u.write_slab(0, payload)?;
             u.commit()?;
             Ok(())
         })();
         fs::set_permissions(&parent_0300, fs::Permissions::from_mode(0o700)).unwrap();
-        unpack_res.expect("Pass-23 #3: creating new extraction root under 0300 parent must succeed");
+        unpack_res
+            .expect("Pass-23 #3: creating new extraction root under 0300 parent must succeed");
         assert_eq!(fs::read(new_root.join("hello.txt")).unwrap(), payload);
 
         // #1: Overwrite rollback of mode-0200 file A when file B fails to publish, then retry commit succeeds
@@ -7593,22 +8637,40 @@ fn test_pass23_audit_regressions() {
                 mtime_secs: 0,
             },
         ];
-        let mut u_rb = crate::archiver::MultiFileUnpacker::prepare(&rb_dir, &rb_entries, 10, true).unwrap();
+        let mut u_rb =
+            crate::archiver::MultiFileUnpacker::prepare(&rb_dir, &rb_entries, 10, true).unwrap();
         u_rb.write_slab(0, b"new-anew-b").unwrap();
         // Inject failure at publish index 1 (AFTER a.txt is published over 0200) so real rollback runs!
         let first_commit = u_rb.commit_with_fail_on_publish_index(Some(1));
-        assert!(first_commit.is_err(), "Pass-23 #1: commit must fail at publish index 1 after publishing a.txt");
+        assert!(
+            first_commit.is_err(),
+            "Pass-23 #1: commit must fail at publish index 1 after publishing a.txt"
+        );
         // Original a.txt must be rolled back with mode 0200, and the staged replacement must be restored to 0600
         let a_mode_after_rb = fs::metadata(&file_a).unwrap().permissions().mode() & 0o777;
-        assert_eq!(a_mode_after_rb, 0o200, "Pass-23 #1: rolled-back original a.txt must keep 0200");
-        assert!(!block_b.exists(), "Pass-23 #1: b.txt must not be published when index 1 fails");
+        assert_eq!(
+            a_mode_after_rb, 0o200,
+            "Pass-23 #1: rolled-back original a.txt must keep 0200"
+        );
+        assert!(
+            !block_b.exists(),
+            "Pass-23 #1: b.txt must not be published when index 1 fails"
+        );
         let staged_modes: Vec<u32> = fs::read_dir(&rb_dir)
             .unwrap()
             .filter_map(|e| e.ok())
-            .filter(|e| e.file_name().to_string_lossy().starts_with(".cg_unpack_tmp_"))
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with(".cg_unpack_tmp_")
+            })
             .map(|e| e.metadata().unwrap().permissions().mode() & 0o777)
             .collect();
-        assert_eq!(staged_modes.len(), 2, "Pass-23 #1: both staged files must still exist for retry");
+        assert_eq!(
+            staged_modes.len(),
+            2,
+            "Pass-23 #1: both staged files must still exist for retry"
+        );
         assert!(
             staged_modes.iter().all(|&m| m == 0o600),
             "Pass-23 #1: rolled-back 0200 replacement must be restored to private 0600 (got {:?})",
@@ -7636,7 +8698,9 @@ fn test_pass23_audit_regressions() {
         let mut rng_buf = vec![0u8; 2 * 1024 * 1024];
         let mut st: u64 = 0x9e37_79b9_7f4a_7c15;
         for b in &mut rng_buf {
-            st = st.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            st = st
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             *b = (st >> 56) as u8;
         }
         let enc = crate::codec::compress_block(CodecId::Bzip3, 3, &rng_buf)
@@ -7693,11 +8757,9 @@ fn test_pass23_audit_regressions() {
             "Pass-23 #10: quoted '2.5G' inside 'using ... ram' must not hijack extensionless 'report'"
         );
         // Preserve bare quoted "2.5G" as input path when no resource clause applies
-        let bare_25g = crate::nl::parse_natural_tokens_in_dir(
-            &[r#"compress "2.5G""#.into()],
-            &nl_dir,
-        )
-        .unwrap();
+        let bare_25g =
+            crate::nl::parse_natural_tokens_in_dir(&[r#"compress "2.5G""#.into()], &nl_dir)
+                .unwrap();
         assert_eq!(
             bare_25g,
             vec!["compress", "2.5G"],
@@ -7738,7 +8800,9 @@ fn test_pass23_audit_regressions() {
         )
         .unwrap();
         assert!(
-            comma_dash_ex.windows(2).any(|w| w == ["--exclude", "cache"]),
+            comma_dash_ex
+                .windows(2)
+                .any(|w| w == ["--exclude", "cache"]),
             "Pass-23 #12: must keep first exclude (got {:?})",
             comma_dash_ex
         );
@@ -7806,27 +8870,61 @@ fn test_pass23_audit_regressions() {
     // (#17-#29) Script hardening checks (tune-linux.sh & tune-windows.ps1)
     {
         let linux_sh = fs::read_to_string("scripts/tune-linux.sh").unwrap();
-        assert!(linux_sh.contains("\"$PYTHON3_BIN\" -I - "), "Pass-23 #23: python3 must run with -I");
-        assert!(linux_sh.contains("mkdir -p -m 700 \"$STATE_DIR\""), "Pass-23 #20: STATE_DIR created 0700");
-        assert!(linux_sh.contains("get_iface_usb_id"), "Pass-23 #17: stable USB serial identity");
-        assert!(linux_sh.contains("legacy_sysctl_uncovered"), "Pass-23 #18: legacy sysctl drop-in guard");
-        assert!(linux_sh.contains("is_legacy_global_nm_conf"), "Pass-23 #19: retire legacy global NM conf");
-        assert!(linux_sh.contains("REVERT_DONE_FILE"), "Pass-23 #21: separate completed-restore tracking");
+        assert!(
+            linux_sh.contains("\"$PYTHON3_BIN\" -I - "),
+            "Pass-23 #23: python3 must run with -I"
+        );
+        assert!(
+            linux_sh.contains("mkdir -p -m 700 \"$STATE_DIR\""),
+            "Pass-23 #20: STATE_DIR created 0700"
+        );
+        assert!(
+            linux_sh.contains("get_iface_usb_id"),
+            "Pass-23 #17: stable USB serial identity"
+        );
+        assert!(
+            linux_sh.contains("legacy_sysctl_uncovered"),
+            "Pass-23 #18: legacy sysctl drop-in guard"
+        );
+        assert!(
+            linux_sh.contains("is_legacy_global_nm_conf"),
+            "Pass-23 #19: retire legacy global NM conf"
+        );
+        assert!(
+            linux_sh.contains("REVERT_DONE_FILE"),
+            "Pass-23 #21: separate completed-restore tracking"
+        );
         assert!(
             !linux_sh.contains("[[ -d /etc/NetworkManager ]]"),
             "Pass-23 #22: leftover /etc/NetworkManager dir must not count as installed NM backend"
         );
 
         let win_ps1 = fs::read_to_string("scripts/tune-windows.ps1").unwrap();
-        assert!(win_ps1.contains("tune-state.json.bak"), "Pass-23 #26: protected backup for File.Replace");
         assert!(
-            !win_ps1.contains("[System.IO.File]::Replace($tmpFile, $stateFile, [NullString]::Value)"),
+            win_ps1.contains("tune-state.json.bak"),
+            "Pass-23 #26: protected backup for File.Replace"
+        );
+        assert!(
+            !win_ps1
+                .contains("[System.IO.File]::Replace($tmpFile, $stateFile, [NullString]::Value)"),
             "Pass-23 #26: File.Replace must not pass null backup path"
         );
-        assert!(win_ps1.contains("jumboNoop"), "Pass-23 #24: no-op jumbo tune tracked for clean revert");
-        assert!(win_ps1.contains("pendingCreate = $true"), "Pass-23 #25: pending firewall creation record");
-        assert!(win_ps1.contains("Test-FirewallRuleMatchesToken"), "Pass-23 #27: rule-instance token binding");
-        assert!(win_ps1.contains("$revertIncomplete"), "Pass-23 #28: nonzero exit when Wi-Fi restart pending");
+        assert!(
+            win_ps1.contains("jumboNoop"),
+            "Pass-23 #24: no-op jumbo tune tracked for clean revert"
+        );
+        assert!(
+            win_ps1.contains("pendingCreate = $true"),
+            "Pass-23 #25: pending firewall creation record"
+        );
+        assert!(
+            win_ps1.contains("Test-FirewallRuleMatchesToken"),
+            "Pass-23 #27: rule-instance token binding"
+        );
+        assert!(
+            win_ps1.contains("$revertIncomplete"),
+            "Pass-23 #28: nonzero exit when Wi-Fi restart pending"
+        );
         assert!(
             win_ps1.contains("Get-NetAdapterAdvancedProperty -Name \"*\" -IncludeHidden -RegistryKeyword $RegistryKeyword -ErrorAction Stop"),
             "Pass-23 #29: provider failures must not be silently swallowed"
@@ -7858,9 +8956,9 @@ fn test_pass24_audit_regressions() {
         // Rename original root away and place a fresh directory at the configured path
         fs::rename(&orig_root, &moved_root).unwrap();
         fs::create_dir(&orig_root).unwrap();
-        let err = unpacker
-            .commit()
-            .expect_err("Pass-24 #1: commit must fail when output root is renamed/replaced before publication");
+        let err = unpacker.commit().expect_err(
+            "Pass-24 #1: commit must fail when output root is renamed/replaced before publication",
+        );
         assert!(
             format!("{:#}", err).contains("changed identity"),
             "Pass-24 #1: unexpected root-revalidation error: {:#}",
@@ -7906,7 +9004,12 @@ fn test_pass24_audit_regressions() {
             allow_auth_only: false,
         };
         let caps = crate::resource::local_worker_caps(Some(1), Some(256 * 1024));
-        let pool = std::sync::Arc::new(rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap());
+        let pool = std::sync::Arc::new(
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(1)
+                .build()
+                .unwrap(),
+        );
         let mem_budget_srv = mem_budget.clone();
         let (admitted_tx, admitted_rx) = std::sync::mpsc::channel();
         let (body_ready_tx, body_ready_rx) = std::sync::mpsc::channel();
@@ -7963,7 +9066,9 @@ fn test_pass24_audit_regressions() {
                 payload_len: body_copy.len() as u32,
                 xxh3: xxhash_rust::xxh3::xxh3_64(&body_copy),
             };
-            cipher.write_frame(&mut encrypted_frame, hdr, &mut body_copy).unwrap();
+            cipher
+                .write_frame(&mut encrypted_frame, hdr, &mut body_copy)
+                .unwrap();
         }
         // Write only the 32-byte header first and wait for observable proof that the worker
         // is blocked inside `mem_budget.acquire_until(...)` before dropping `hold_guard`.
@@ -7981,7 +9086,9 @@ fn test_pass24_audit_regressions() {
         cli.flush().unwrap();
         body_ready_tx.send(()).unwrap();
         let mut resp_buf = Vec::new();
-        let resp_hdr = cipher.read_frame_into(&mut cli, &mut resp_buf, 256 * 1024).unwrap();
+        let resp_hdr = cipher
+            .read_frame_into(&mut cli, &mut resp_buf, 256 * 1024)
+            .unwrap();
         assert_eq!(resp_hdr.msg_type, MsgType::ProbeResp);
         assert_eq!(resp_buf, body_bytes);
         let mut empty = Vec::new();
@@ -8033,7 +9140,11 @@ fn test_pass24_audit_regressions() {
             "Pass-24 #14: legacy unversioned config must trim trailing apostrophe on unquoted token"
         );
         let v2_path = dir.join("v2_trailing_apos.conf");
-        fs::write(&v2_path, "# crushgrid-config-format: 2\ntoken = abcd1234'\n").unwrap();
+        fs::write(
+            &v2_path,
+            "# crushgrid-config-format: 2\ntoken = abcd1234'\n",
+        )
+        .unwrap();
         let v2_cfg = load_cluster_file(&v2_path).unwrap();
         assert_eq!(
             v2_cfg.token.as_deref(),
@@ -8049,21 +9160,17 @@ fn test_pass24_audit_regressions() {
         fs::write(nl_dir.join("report.txt"), b"hello").unwrap();
         fs::write(nl_dir.join("report.bin"), b"binary").unwrap();
 
-        let arc_file = crate::nl::parse_natural_tokens_in_dir(
-            &["archive ./report.txt".into()],
-            &nl_dir,
-        )
-        .unwrap();
+        let arc_file =
+            crate::nl::parse_natural_tokens_in_dir(&["archive ./report.txt".into()], &nl_dir)
+                .unwrap();
         assert_eq!(
             arc_file,
             vec!["pack", "./report.txt"],
             "Pass-24 #15: `archive` verb on existing regular file must emit `pack`"
         );
-        let open_arc = crate::nl::parse_natural_tokens_in_dir(
-            &["open archive ./bundle.sqz".into()],
-            &nl_dir,
-        )
-        .unwrap();
+        let open_arc =
+            crate::nl::parse_natural_tokens_in_dir(&["open archive ./bundle.sqz".into()], &nl_dir)
+                .unwrap();
         assert_eq!(
             open_arc,
             vec!["unpack", "./bundle.sqz"],
@@ -8138,18 +9245,39 @@ fn test_pass24_audit_regressions() {
         .expect("Pass-24 #16/#17: staging inside pinned scratch dir must succeed");
         drop(staged);
         drop(scratch_cleanup);
-        assert!(!scratch_dir.exists(), "BenchScratchCleanup must remove scratch dir on drop");
+        assert!(
+            !scratch_dir.exists(),
+            "BenchScratchCleanup must remove scratch dir on drop"
+        );
     }
 
     // (#18-#29) Script hardening checks & functional Linux awk/reconcile verification
     {
         let linux_sh = fs::read_to_string("scripts/tune-linux.sh").unwrap();
-        assert!(linux_sh.contains("REVERT_INPROG_FILE"), "Pass-24 #22: durable in-progress revert marker");
-        assert!(linux_sh.contains("FILENAME == ENVIRON[\"DONE_PATH\"]"), "Pass-24 #25: file-identity awk match");
-        assert!(linux_sh.contains("MATCH_ID=\"$norm_ident\""), "Pass-24 #28: literal ENVIRON identity lookup");
-        assert!(linux_sh.contains("PENDING_LEGACY_SYSCTL_LINE"), "Pass-24 #26: persist reload completion before dependent restores");
-        assert!(linux_sh.contains("Preserving custom NetworkManager file"), "Pass-24 #20: preserve unrecognized NM legacy file in --revert");
-        assert!(linux_sh.contains("sysctl --system does not reset live kernel values"), "Pass-24 #18: warn against immediate reapply without reboot/reset");
+        assert!(
+            linux_sh.contains("REVERT_INPROG_FILE"),
+            "Pass-24 #22: durable in-progress revert marker"
+        );
+        assert!(
+            linux_sh.contains("FILENAME == ENVIRON[\"DONE_PATH\"]"),
+            "Pass-24 #25: file-identity awk match"
+        );
+        assert!(
+            linux_sh.contains("MATCH_ID=\"$norm_ident\""),
+            "Pass-24 #28: literal ENVIRON identity lookup"
+        );
+        assert!(
+            linux_sh.contains("PENDING_LEGACY_SYSCTL_LINE"),
+            "Pass-24 #26: persist reload completion before dependent restores"
+        );
+        assert!(
+            linux_sh.contains("Preserving custom NetworkManager file"),
+            "Pass-24 #20: preserve unrecognized NM legacy file in --revert"
+        );
+        assert!(
+            linux_sh.contains("sysctl --system does not reset live kernel values"),
+            "Pass-24 #18: warn against immediate reapply without reboot/reset"
+        );
 
         #[cfg(unix)]
         {
@@ -8203,11 +9331,26 @@ fn test_pass24_audit_regressions() {
         }
 
         let win_ps1 = fs::read_to_string("scripts/tune-windows.ps1").unwrap();
-        assert!(win_ps1.contains("-Raw -Encoding UTF8 -ErrorAction Stop"), "Pass-24 #21: UTF-8 state file read");
-        assert!(win_ps1.contains("function Get-ExistingFirewallRule"), "Pass-24 #29: terminating firewall rule lookup");
-        assert!(win_ps1.contains("CmdletizationQuery_NotFound_*"), "Pass-24 #29: confirmed not-found check");
-        assert!(win_ps1.contains("$wifiDeclinedIncomplete"), "Pass-24 #24: declined Wi-Fi restore sets incomplete");
-        assert!(win_ps1.contains("retaining pending ownership token"), "Pass-24 #19: retain pending token if compensation fails");
+        assert!(
+            win_ps1.contains("-Raw -Encoding UTF8 -ErrorAction Stop"),
+            "Pass-24 #21: UTF-8 state file read"
+        );
+        assert!(
+            win_ps1.contains("function Get-ExistingFirewallRule"),
+            "Pass-24 #29: terminating firewall rule lookup"
+        );
+        assert!(
+            win_ps1.contains("CmdletizationQuery_NotFound_*"),
+            "Pass-24 #29: confirmed not-found check"
+        );
+        assert!(
+            win_ps1.contains("$wifiDeclinedIncomplete"),
+            "Pass-24 #24: declined Wi-Fi restore sets incomplete"
+        );
+        assert!(
+            win_ps1.contains("retaining pending ownership token"),
+            "Pass-24 #19: retain pending token if compensation fails"
+        );
         let bak_del_pos = win_ps1
             .find("[System.IO.File]::Delete($stateBackupFile)")
             .expect("backup delete present");
@@ -8257,7 +9400,8 @@ fn test_pass25_major_regressions() {
             zstd_safe::compress_bound(orig_len)
         );
         // Sanity check local decompression succeeds
-        let local_plain = crate::codec::decompress_block(CodecId::Zstd, &stored_zstd, orig_len).unwrap();
+        let local_plain =
+            crate::codec::decompress_block(CodecId::Zstd, &stored_zstd, orig_len).unwrap();
         assert_eq!(local_plain, vec![0x42u8; orig_len]);
 
         let wrapped = crate::codec::wire_shrink_zstd1(&stored_zstd).unwrap();
@@ -8276,7 +9420,12 @@ fn test_pass25_major_regressions() {
             allow_auth_only: false,
         };
         let caps = crate::resource::local_worker_caps(Some(1), Some(8 * 1024 * 1024));
-        let pool = std::sync::Arc::new(rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap());
+        let pool = std::sync::Arc::new(
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(1)
+                .build()
+                .unwrap(),
+        );
         let mem_srv = mem_budget.clone();
         let srv = thread::spawn(move || {
             let (s, _) = listener.accept().unwrap();
@@ -8306,7 +9455,9 @@ fn test_pass25_major_regressions() {
         };
         cipher.write_frame(&mut cli, hdr, &mut wire_body).unwrap();
         let mut resp_buf = Vec::new();
-        let resp_hdr = cipher.read_frame_into(&mut cli, &mut resp_buf, 1024 * 1024).unwrap();
+        let resp_hdr = cipher
+            .read_frame_into(&mut cli, &mut resp_buf, 1024 * 1024)
+            .unwrap();
         assert_eq!(
             resp_hdr.msg_type,
             MsgType::JobResp,
@@ -8333,9 +9484,13 @@ fn test_pass25_major_regressions() {
             payload_len: fake_huge_zstd.len() as u32,
             xxh3: xxhash_rust::xxh3::xxh3_64(&fake_huge_zstd),
         };
-        cipher.write_frame(&mut cli, hdr_huge, &mut fake_huge_zstd).unwrap();
+        cipher
+            .write_frame(&mut cli, hdr_huge, &mut fake_huge_zstd)
+            .unwrap();
         resp_buf.clear();
-        let err_hdr = cipher.read_frame_into(&mut cli, &mut resp_buf, 1024 * 1024).unwrap();
+        let err_hdr = cipher
+            .read_frame_into(&mut cli, &mut resp_buf, 1024 * 1024)
+            .unwrap();
         assert_eq!(err_hdr.msg_type, MsgType::Error);
         assert_ne!(
             err_hdr.flags & FLAG_ADMISSION_ERR,
@@ -8366,7 +9521,11 @@ fn test_pass25_major_regressions() {
     // (#6) Legacy unversioned config preserves unmatched opening quote trimming while v2 stays strict
     {
         let leg = dir.join("legacy_unmatched.conf");
-        fs::write(&leg, "node = local:threads=2\ntoken = \"StrongSharedSecret99\n").unwrap();
+        fs::write(
+            &leg,
+            "node = local:threads=2\ntoken = \"StrongSharedSecret99\n",
+        )
+        .unwrap();
         let cfg = load_cluster_file(&leg).unwrap();
         assert_eq!(
             cfg.token.as_deref(),
@@ -8377,39 +9536,54 @@ fn test_pass25_major_regressions() {
         let v2_bad = dir.join("v2_unmatched.conf");
         fs::write(&v2_bad, "# crushgrid-config-format: 2\nnode = local:threads=2\ntoken = \"StrongSharedSecret99\n").unwrap();
         let err = format!("{:#}", load_cluster_file(&v2_bad).unwrap_err());
-        assert!(err.contains("unterminated double-quoted value"), "Pass-25 #6 control: v2 must reject unterminated quote (got {})", err);
+        assert!(
+            err.contains("unterminated double-quoted value"),
+            "Pass-25 #6 control: v2 must reject unterminated quote (got {})",
+            err
+        );
     }
 
     // (#9) NL exclusion list stops before unquoted `local only` (after `,` and `and`) while preserving quoted `"local"`
     {
-        let args1 = crate::nl::parse_natural_tokens(&[
-            "pack ./data excluding cache, local only".into(),
-        ])
-        .unwrap();
-        assert!(args1.contains(&"--local".to_string()), "Pass-25 #9: Must emit --local for `excluding cache, local only` (got {:?})", args1);
+        let args1 =
+            crate::nl::parse_natural_tokens(&["pack ./data excluding cache, local only".into()])
+                .unwrap();
         assert!(
-            !args1.windows(2).any(|w| w[0] == "--exclude" && w[1] == "local"),
+            args1.contains(&"--local".to_string()),
+            "Pass-25 #9: Must emit --local for `excluding cache, local only` (got {:?})",
+            args1
+        );
+        assert!(
+            !args1
+                .windows(2)
+                .any(|w| w[0] == "--exclude" && w[1] == "local"),
             "Pass-25 #9: Must NOT treat `local` in `local only` as --exclude (got {:?})",
             args1
         );
 
-        let args2 = crate::nl::parse_natural_tokens(&[
-            "pack ./data excluding cache and local only".into(),
-        ])
-        .unwrap();
-        assert!(args2.contains(&"--local".to_string()), "Pass-25 #9: Must emit --local after `and local only` (got {:?})", args2);
+        let args2 =
+            crate::nl::parse_natural_tokens(&["pack ./data excluding cache and local only".into()])
+                .unwrap();
         assert!(
-            !args2.windows(2).any(|w| w[0] == "--exclude" && w[1] == "local"),
+            args2.contains(&"--local".to_string()),
+            "Pass-25 #9: Must emit --local after `and local only` (got {:?})",
+            args2
+        );
+        assert!(
+            !args2
+                .windows(2)
+                .any(|w| w[0] == "--exclude" && w[1] == "local"),
             "Pass-25 #9: Must NOT treat `local` after `and` as --exclude (got {:?})",
             args2
         );
 
-        let args_quoted = crate::nl::parse_natural_tokens(&[
-            "pack ./data excluding cache, \"local\"".into(),
-        ])
-        .unwrap();
+        let args_quoted =
+            crate::nl::parse_natural_tokens(&["pack ./data excluding cache, \"local\"".into()])
+                .unwrap();
         assert!(
-            args_quoted.windows(2).any(|w| w[0] == "--exclude" && w[1] == "local"),
+            args_quoted
+                .windows(2)
+                .any(|w| w[0] == "--exclude" && w[1] == "local"),
             "Pass-25 #9 control: Quoted \"local\" MUST remain a valid --exclude pattern (got {:?})",
             args_quoted
         );
@@ -8501,22 +9675,22 @@ fn test_pass25_major_regressions() {
             .windows(2)
             .filter(|w| w[0] == "--exclude" && w[1] == "archive")
             .count();
-        assert_eq!(archive_excludes, 400, "Pass-25 #7: iterative exclusion tail DP must classify all 400 `archive` items");
+        assert_eq!(
+            archive_excludes, 400,
+            "Pass-25 #7: iterative exclusion tail DP must classify all 400 `archive` items"
+        );
 
         // #8: `up to "2GiB" ram` sets `--mem-limit` instead of `-o`, while `to "2GiB"` without resource clause keeps `-o 2GiB`
-        let r8_mem = crate::nl::parse_natural_tokens(&[
-            r#"extract backup.sqz up to "2GiB" ram"#.into(),
-        ])
-        .unwrap();
+        let r8_mem =
+            crate::nl::parse_natural_tokens(&[r#"extract backup.sqz up to "2GiB" ram"#.into()])
+                .unwrap();
         assert_eq!(
             r8_mem,
             vec!["unpack", "backup.sqz", "--mem-limit", "2GIB"],
             "Pass-25 #8: `up to \"2GiB\" ram` must emit --mem-limit, not -o"
         );
-        let r8_dest = crate::nl::parse_natural_tokens(&[
-            r#"extract backup.sqz to "2GiB""#.into(),
-        ])
-        .unwrap();
+        let r8_dest =
+            crate::nl::parse_natural_tokens(&[r#"extract backup.sqz to "2GiB""#.into()]).unwrap();
         assert_eq!(
             r8_dest,
             vec!["unpack", "backup.sqz", "-o", "2GiB"],
@@ -8530,22 +9704,28 @@ fn test_pass25_major_regressions() {
         .unwrap();
         assert_eq!(
             r10,
-            vec!["unpack", "backup.sqz", "-o", "restored", "--local-threads", "4"],
+            vec![
+                "unpack",
+                "backup.sqz",
+                "-o",
+                "restored",
+                "--local-threads",
+                "4"
+            ],
             "Pass-25 #10: bare destination before `at most 4 threads` must be preserved"
         );
-        let r10_reject = crate::nl::parse_natural_tokens(&[
-            "extract backup.sqz to save space".into(),
-        ])
-        .unwrap();
+        let r10_reject =
+            crate::nl::parse_natural_tokens(&["extract backup.sqz to save space".into()]).unwrap();
         assert!(!r10_reject.iter().any(|s| s == "-o"));
 
         // #11: Windows PowerShell 5.1 native argument round-trip for paths with spaces ending in `\`
         fn simulate_ps51_native_arg(ps_token: &str) -> String {
-            let evaluated = if ps_token.starts_with('\'') && ps_token.ends_with('\'') && ps_token.len() >= 2 {
-                ps_token[1..ps_token.len() - 1].replace("''", "'")
-            } else {
-                ps_token.to_string()
-            };
+            let evaluated =
+                if ps_token.starts_with('\'') && ps_token.ends_with('\'') && ps_token.len() >= 2 {
+                    ps_token[1..ps_token.len() - 1].replace("''", "'")
+                } else {
+                    ps_token.to_string()
+                };
             let cmdline = if evaluated.is_empty() || evaluated.chars().any(char::is_whitespace) {
                 format!("\"{}\"", evaluated)
             } else {
@@ -8621,7 +9801,8 @@ fn test_pass25_major_regressions() {
         let mit = fs::read_to_string("LICENSES/MIT-NOTICES.txt").unwrap();
         let third_party = fs::read_to_string("THIRD_PARTY_NOTICES.md").unwrap();
         assert_eq!(
-            mit.matches("=== crypto-common 0.1.7 (MIT OR Apache-2.0) ===").count(),
+            mit.matches("=== crypto-common 0.1.7 (MIT OR Apache-2.0) ===")
+                .count(),
             1,
             "Pass-25 #22: LICENSES/MIT-NOTICES.txt must bundle exactly one crypto-common 0.1.7 notice"
         );
@@ -8638,20 +9819,30 @@ fn test_pass25_major_regressions() {
         );
         assert!(
             ps1.contains("$wifiApplyRestartIncomplete")
-                && ps1.contains("Windows tuning apply is incomplete: Wi-Fi adapter restart is still pending"),
+                && ps1.contains(
+                    "Windows tuning apply is incomplete: Wi-Fi adapter restart is still pending"
+                ),
             "Pass-25 #12: declining Wi-Fi restart outside -WhatIf must preserve pendingRestart and report incomplete apply"
         );
 
         let sh = fs::read_to_string("scripts/tune-linux.sh").unwrap();
-        let sym_pos = sh.find("if [[ -L \"$SYSCTL_CONF\" ]]; then").expect("dangling symlink check");
-        let exist_pos = sh[sym_pos..].find("if [[ -e \"$SYSCTL_CONF\" ]]; then").expect("existence check after -L");
-        assert!(exist_pos > 0, "Pass-25 #13: -L check on SYSCTL_CONF must precede -e check");
+        let sym_pos = sh
+            .find("if [[ -L \"$SYSCTL_CONF\" ]]; then")
+            .expect("dangling symlink check");
+        let exist_pos = sh[sym_pos..]
+            .find("if [[ -e \"$SYSCTL_CONF\" ]]; then")
+            .expect("existence check after -L");
+        assert!(
+            exist_pos > 0,
+            "Pass-25 #13: -L check on SYSCTL_CONF must precede -e check"
+        );
         assert!(
             sh.contains("has_baseline_entry \"pending_op\" \"legacy_sysctl_reload\""),
             "Pass-25 #23: apply path must refuse to capture baselines while legacy_sysctl_reload is pending"
         );
         assert!(
-            sh.contains("class KernelNlError(Exception):") && sh.contains("sys.exit(3 if sent_set else 2)"),
+            sh.contains("class KernelNlError(Exception):")
+                && sh.contains("sys.exit(3 if sent_set else 2)"),
             "Pass-25 #14: nl80211 helper must distinguish confirmed kernel rejection (2) from missing ACK (3)"
         );
 
@@ -8664,8 +9855,16 @@ fn test_pass25_major_regressions() {
             fs::set_permissions(&st_dir, fs::Permissions::from_mode(0o700)).unwrap();
             let st_file = st_dir.join("tune-state.tsv");
             let inprog_file = st_dir.join("revert-inprogress.tsv");
-            fs::write(&st_file, "mtu\teth0\t1500\tperm=aa:bb:cc:dd:ee:ff;dev=pci\n").unwrap();
-            fs::write(&inprog_file, "mtu\teth0\t1500\tperm=aa:bb:cc:dd:ee:ff;dev=pci\n").unwrap();
+            fs::write(
+                &st_file,
+                "mtu\teth0\t1500\tperm=aa:bb:cc:dd:ee:ff;dev=pci\n",
+            )
+            .unwrap();
+            fs::write(
+                &inprog_file,
+                "mtu\teth0\t1500\tperm=aa:bb:cc:dd:ee:ff;dev=pci\n",
+            )
+            .unwrap();
             // Mode 0200 (write-only, owner=self, no group/other bits): passes safe-path check if non-root, fails -r / grep read!
             fs::set_permissions(&st_file, fs::Permissions::from_mode(0o200)).unwrap();
             fs::set_permissions(&inprog_file, fs::Permissions::from_mode(0o600)).unwrap();
@@ -8689,7 +9888,10 @@ fn test_pass25_major_regressions() {
                     .arg(&inprog_file)
                     .status()
                     .unwrap();
-                assert!(st20.success(), "Pass-25 #20: unreadable STATE_FILE must fail closed");
+                assert!(
+                    st20.success(),
+                    "Pass-25 #20: unreadable STATE_FILE must fail closed"
+                );
                 assert!(
                     inprog_file.exists(),
                     "Pass-25 #20: in-progress marker must NOT be cleared when STATE_FILE cannot be read"
@@ -8720,8 +9922,7 @@ fn test_unix_staging_mode_0600_under_restrictive_umask_child_helper() {
         mtime_secs: 0,
         is_dir: false,
     }];
-    let unpacker =
-        crate::archiver::MultiFileUnpacker::prepare(&root, &manifest, 3, true).unwrap();
+    let unpacker = crate::archiver::MultiFileUnpacker::prepare(&root, &manifest, 3, true).unwrap();
     unpacker.write_slab(0, b"NEW").unwrap();
     let mut found_staged = false;
     for entry in fs::read_dir(&root).unwrap() {
@@ -8737,7 +9938,10 @@ fn test_unix_staging_mode_0600_under_restrictive_umask_child_helper() {
             found_staged = true;
         }
     }
-    assert!(found_staged, "must inspect at least one uncommitted .cg_unpack_tmp_* staging file");
+    assert!(
+        found_staged,
+        "must inspect at least one uncommitted .cg_unpack_tmp_* staging file"
+    );
 }
 
 #[test]
@@ -8781,7 +9985,9 @@ fn test_v120_hardening_regressions() {
             .expect_err("shrunk file during MultiFileStreamReader::read_slab must fail fast");
         let msg = format!("{:#}", err);
         assert!(
-            msg.contains("shrank while archiving") && msg.contains("4096 bytes unread") && msg.contains("b.bin"),
+            msg.contains("shrank while archiving")
+                && msg.contains("4096 bytes unread")
+                && msg.contains("b.bin"),
             "unexpected shrink error message: {}",
             msg
         );
@@ -8858,7 +10064,8 @@ fn test_v120_hardening_regressions() {
             c.read_frame_body_into(&mut s, &hb, &h, &mut rx_buf, 16 * 1024 * 1024)
                 .unwrap();
             let cid = CodecId::from_u8(h.codec).unwrap();
-            let mut out = crate::codec::decompress_block(cid, &rx_buf, h.orig_len as usize).unwrap();
+            let mut out =
+                crate::codec::decompress_block(cid, &rx_buf, h.orig_len as usize).unwrap();
             assert_eq!(out.len(), 512 * 1024);
 
             // Build wire frame in memory, send 32B header immediately, then stream the 512 KiB body
@@ -8985,15 +10192,22 @@ fn test_v120_hardening_regressions() {
                 phrase
             );
         }
-        let hsq_args = crate::nl::parse_natural_tokens_in_dir(&["extract legacy.sqz".into()], &nl_dir).unwrap();
+        let hsq_args =
+            crate::nl::parse_natural_tokens_in_dir(&["extract legacy.sqz".into()], &nl_dir)
+                .unwrap();
         assert_eq!(hsq_args, vec!["decompress", "legacy.sqz"]);
 
         // Directory manifest `.sqz` (hdr[7] == 1), explicit `unpack`, and missing `.sqz` stay `unpack`
-        let dir_args = crate::nl::parse_natural_tokens_in_dir(&["extract folder.sqz".into()], &nl_dir).unwrap();
+        let dir_args =
+            crate::nl::parse_natural_tokens_in_dir(&["extract folder.sqz".into()], &nl_dir)
+                .unwrap();
         assert_eq!(dir_args, vec!["unpack", "folder.sqz"]);
-        let explicit_unpack = crate::nl::parse_natural_tokens_in_dir(&["unpack single.sqz".into()], &nl_dir).unwrap();
+        let explicit_unpack =
+            crate::nl::parse_natural_tokens_in_dir(&["unpack single.sqz".into()], &nl_dir).unwrap();
         assert_eq!(explicit_unpack, vec!["unpack", "single.sqz"]);
-        let missing_args = crate::nl::parse_natural_tokens_in_dir(&["extract missing.sqz".into()], &nl_dir).unwrap();
+        let missing_args =
+            crate::nl::parse_natural_tokens_in_dir(&["extract missing.sqz".into()], &nl_dir)
+                .unwrap();
         assert_eq!(missing_args, vec!["unpack", "missing.sqz"]);
     }
 
@@ -9031,7 +10245,10 @@ fn test_v120_hardening_regressions() {
         )
         .unwrap();
         let encoded_hdr = FrameHeader::decode(wire[..32].try_into().unwrap()).unwrap();
-        assert_eq!(encoded_hdr.xxh3, 1, "AuthOnly zero-XXH3 payload must map header.xxh3 to 1");
+        assert_eq!(
+            encoded_hdr.xxh3, 1,
+            "AuthOnly zero-XXH3 payload must map header.xxh3 to 1"
+        );
         let mut cur = std::io::Cursor::new(&wire);
         let mut out_buf = Vec::new();
         let read_hdr = rx.read_frame_into(&mut cur, &mut out_buf, 1024).unwrap();
@@ -9049,7 +10266,8 @@ fn test_v120_hardening_regressions() {
 
         // End-to-end AuthOnly remote compression + decompression of the exact zero-XXH3 slab!
         let tok = "V120ZeroXxh3AuthOnlyToken!";
-        let (w_addr, w_stop, w_handle) = crate::worker::spawn_test_worker(tok.into(), 2, 64 * 1024 * 1024);
+        let (w_addr, w_stop, w_handle) =
+            crate::worker::spawn_test_worker(tok.into(), 2, 64 * 1024 * 1024);
         let zero_src = dir.join("zero_xxh3.bin");
         let zero_sqz = dir.join("zero_xxh3.sqz");
         let zero_out = dir.join("zero_xxh3.restored");
@@ -9178,10 +10396,16 @@ fn test_v120_hardening_regressions() {
                 .arg(&nonreg_dir)
                 .status()
                 .unwrap();
-            assert!(st.success(), "write_dropin_atomic must write regular file and reject symlinks/dirs");
+            assert!(
+                st.success(),
+                "write_dropin_atomic must write regular file and reject symlinks/dirs"
+            );
             assert_eq!(fs::read_to_string(&reg_conf).unwrap(), "tcp_bbr\nsch_fq\n");
             let mode = fs::metadata(&reg_conf).unwrap().permissions().mode() & 0o7777;
-            assert_eq!(mode, 0o644, "write_dropin_atomic must enforce 0644 even under umask 077");
+            assert_eq!(
+                mode, 0o644,
+                "write_dropin_atomic must enforce 0644 even under umask 077"
+            );
             assert_eq!(fs::read_to_string(&victim).unwrap(), "DO_NOT_TOUCH\n");
             for entry in fs::read_dir(&drop_dir).unwrap() {
                 let name = entry.unwrap().file_name().to_string_lossy().into_owned();
@@ -9220,7 +10444,10 @@ fn test_v120_hardening_regressions() {
         assert!(apache.contains("Apache License") && apache.contains("Version 2.0, January 2004"));
         let notices = fs::read_to_string("THIRD_PARTY_NOTICES.md").unwrap();
         assert!(notices.contains("`bytesize` (`Apache-2.0`)"));
-        assert!(notices.contains("`blake3` (`CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception`)"));
+        assert!(
+            notices
+                .contains("`blake3` (`CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception`)")
+        );
         assert!(notices.contains("bczhc/bzip3-rs") && notices.contains("bzip3 = { path ="));
 
         for path in ["Cargo.toml", "README.md", "THIRD_PARTY_NOTICES.md"] {
@@ -9265,7 +10492,12 @@ fn test_v120_hardening_regressions() {
             };
             let mut caps = local_worker_caps(Some(1), Some(hard_mem_bytes));
             caps.max_mem_mb = 8;
-            let pool = Arc::new(rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap());
+            let pool = Arc::new(
+                rayon::ThreadPoolBuilder::new()
+                    .num_threads(1)
+                    .build()
+                    .unwrap(),
+            );
             let mem_budget = crate::pool::ByteBudget::new(hard_mem_bytes);
             let w_handle = thread::spawn(move || {
                 let (s, peer) = listener.accept().unwrap();
@@ -9299,7 +10531,8 @@ fn test_v120_hardening_regressions() {
             let inner_slab = crate::codec::compress_block(CodecId::Lz4, 1, &raw).unwrap();
             let mut wire_wrapped = crate::codec::wire_shrink_zstd1(&inner_slab).unwrap();
             assert!(
-                wire_wrapped.len() + crate::codec::codec_compress_output_bound(CodecId::Lz4, orig_len)
+                wire_wrapped.len()
+                    + crate::codec::codec_compress_output_bound(CodecId::Lz4, orig_len)
                     > hard_mem_bytes,
                 "fixture must exceed 8 MiB under old upfront compress_bound(orig_len) formula"
             );
@@ -9344,7 +10577,8 @@ fn test_v120_hardening_regressions() {
                 String::from_utf8_lossy(&resp_body)
             );
             assert_eq!(
-                resp_hdr.flags & (crate::protocol::FLAG_WIRE_ZSTD1 | crate::protocol::FLAG_WIRE_LZ4),
+                resp_hdr.flags
+                    & (crate::protocol::FLAG_WIRE_ZSTD1 | crate::protocol::FLAG_WIRE_LZ4),
                 0,
                 "worker must send plain uncompressed response after clearing optional shrink flags"
             );
@@ -9467,7 +10701,10 @@ fn test_v120_hardening_regressions() {
                 .arg(&customized_wlan0)
                 .status()
                 .unwrap();
-            assert!(st_nm.success(), "is_script_owned_iface_nm_dropin must enforce full content + exact iface");
+            assert!(
+                st_nm.success(),
+                "is_script_owned_iface_nm_dropin must enforce full content + exact iface"
+            );
         }
         let nm_write_pos = linux_sh
             .find("write_dropin_atomic \"$NM_IF_CONF\"")
@@ -9490,10 +10727,9 @@ fn test_v120_hardening_regressions() {
         );
         let cluster_doc = fs::read_to_string("docs/CLUSTER_SETUP.md").unwrap();
         assert!(
-            cluster_doc.contains("\"SquizWorker\"") && cluster_doc.contains("\"SquizArchiveWorker\""),
+            cluster_doc.contains("\"SquizWorker\"")
+                && cluster_doc.contains("\"SquizArchiveWorker\""),
             "docs/CLUSTER_SETUP.md must stop/disable both SquizWorker and SquizArchiveWorker"
         );
     }
 }
-
-

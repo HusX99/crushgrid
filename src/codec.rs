@@ -62,8 +62,8 @@ impl CodecId {
             Self::Zstd => 9,
             Self::Lzma2 => 6,
             Self::Lzma2Bcj => 6,
-            Self::Bzip3 => 8,  // block size in MiB (1..=16)
-            Self::Ppmd => 8,   // model order (4..=12)
+            Self::Bzip3 => 8, // block size in MiB (1..=16)
+            Self::Ppmd => 8,  // model order (4..=12)
             Self::Lz4 => 1,
         }
     }
@@ -250,7 +250,8 @@ pub fn zstd_encode_working_mem(level: i32, input_len: usize) -> usize {
                 // without running `ZSTD_ldm_adjustParameters` first (dividing by zero if
                 // `minMatchLength == 0`). Derive the exact adjusted LDM parameters that
                 // `compress_zstd_into`'s `compress2` computes at runtime for `WindowLog(25)`.
-                let mut cp = zstd_sys::ZSTD_getCParams(level as core::ffi::c_int, input_len as u64, 0);
+                let mut cp =
+                    zstd_sys::ZSTD_getCParams(level as core::ffi::c_int, input_len as u64, 0);
                 cp.windowLog = 25;
                 let adj = zstd_sys::ZSTD_adjustCParams(cp, input_len as u64, 0);
                 let strategy = adj.strategy as u32;
@@ -368,7 +369,10 @@ pub fn classify_slab_content(data: &[u8]) -> SlabKind {
             } else {
                 0
             };
-            if seq_len >= 2 && i + seq_len <= sample.len() && std::str::from_utf8(&sample[i..i + seq_len]).is_ok() {
+            if seq_len >= 2
+                && i + seq_len <= sample.len()
+                && std::str::from_utf8(&sample[i..i + seq_len]).is_ok()
+            {
                 text_bytes += seq_len;
                 i += seq_len;
             } else {
@@ -389,7 +393,11 @@ pub fn classify_slab_content(data: &[u8]) -> SlabKind {
 }
 
 /// Choose the optimal `(CodecId, level)` for a single slab when per-slab auto-codec is active.
-pub fn pick_auto_slab_codec(data: &[u8], preset: Preset, explicit_level: Option<i32>) -> (CodecId, i32) {
+pub fn pick_auto_slab_codec(
+    data: &[u8],
+    preset: Preset,
+    explicit_level: Option<i32>,
+) -> (CodecId, i32) {
     let kind = classify_slab_content(data);
     let (chosen, def_level) = match preset {
         Preset::Fast => (CodecId::Zstd, 3),
@@ -457,11 +465,7 @@ pub fn wire_shrink_zstd1_working_mem(input_len: usize) -> usize {
             sz
         }
     };
-    if est > 0 {
-        est
-    } else {
-        4 * 1024 * 1024
-    }
+    if est > 0 { est } else { 4 * 1024 * 1024 }
 }
 
 /// Ultra-fast wire pre-shrink using a scoped Zstd Level 1 context (dropped immediately on return so
@@ -520,7 +524,11 @@ pub fn wire_expand_lz4_upto(input: &[u8], max_len: usize) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-pub fn wire_expand_lz4_bounded(input: &[u8], expected_len: usize, max_len: usize) -> Result<Vec<u8>> {
+pub fn wire_expand_lz4_bounded(
+    input: &[u8],
+    expected_len: usize,
+    max_len: usize,
+) -> Result<Vec<u8>> {
     if input.len() < 4 {
         bail!("truncated lz4 block");
     }
@@ -552,7 +560,11 @@ pub fn wire_expand_zstd1_upto(input: &[u8], max_len: usize) -> Result<Vec<u8>> {
     let declared = usize::try_from(declared_u64)
         .map_err(|_| anyhow::anyhow!("wire zstd1 content size {} overflows usize", declared_u64))?;
     if declared > max_len {
-        bail!("wire zstd1 content size {} exceeds cap {}", declared, max_len);
+        bail!(
+            "wire zstd1 content size {} exceeds cap {}",
+            declared,
+            max_len
+        );
     }
     ZSTD_WIRE_DCTX.with(|cell| {
         let mut dctx = cell.borrow_mut();
@@ -571,7 +583,11 @@ pub fn wire_expand_zstd1_upto(input: &[u8], max_len: usize) -> Result<Vec<u8>> {
     })
 }
 
-pub fn wire_expand_zstd1_bounded(input: &[u8], expected_len: usize, max_len: usize) -> Result<Vec<u8>> {
+pub fn wire_expand_zstd1_bounded(
+    input: &[u8],
+    expected_len: usize,
+    max_len: usize,
+) -> Result<Vec<u8>> {
     if expected_len > max_len {
         bail!(
             "wire zstd1 expected size {} exceeds cap {}",
@@ -688,16 +704,26 @@ pub(crate) fn compress_zstd_into(level: i32, input: &[u8], dst: &mut [u8]) -> Re
         cctx.set_parameter(zstd_safe::CParameter::CompressionLevel(level))
             .map_err(|e| anyhow::anyhow!("zstd level failed: {}", zstd_safe::get_error_name(e)))?;
         cctx.set_parameter(zstd_safe::CParameter::ChecksumFlag(true))
-            .map_err(|e| anyhow::anyhow!("zstd checksum flag failed: {}", zstd_safe::get_error_name(e)))?;
+            .map_err(|e| {
+                anyhow::anyhow!(
+                    "zstd checksum flag failed: {}",
+                    zstd_safe::get_error_name(e)
+                )
+            })?;
         cctx.set_parameter(zstd_safe::CParameter::ContentSizeFlag(true))
-            .map_err(|e| anyhow::anyhow!("zstd content size flag failed: {}", zstd_safe::get_error_name(e)))?;
+            .map_err(|e| {
+                anyhow::anyhow!(
+                    "zstd content size flag failed: {}",
+                    zstd_safe::get_error_name(e)
+                )
+            })?;
         if input.len() >= 1024 * 1024 {
             let _ = cctx.set_parameter(zstd_safe::CParameter::EnableLongDistanceMatching(true));
             let _ = cctx.set_parameter(zstd_safe::CParameter::WindowLog(25));
         }
-        let written = cctx
-            .compress2(dst, input)
-            .map_err(|e| anyhow::anyhow!("zstd compress2 failed: {}", zstd_safe::get_error_name(e)))?;
+        let written = cctx.compress2(dst, input).map_err(|e| {
+            anyhow::anyhow!("zstd compress2 failed: {}", zstd_safe::get_error_name(e))
+        })?;
         if cctx.sizeof() > est_budget.min(4 * 1024 * 1024) {
             *cctx = zstd_safe::CCtx::create();
         }
@@ -715,9 +741,19 @@ pub(crate) fn measure_zstd_encode_cctx_sizeof(level: i32, input: &[u8]) -> Resul
     cctx.set_parameter(zstd_safe::CParameter::CompressionLevel(level))
         .map_err(|e| anyhow::anyhow!("zstd level failed: {}", zstd_safe::get_error_name(e)))?;
     cctx.set_parameter(zstd_safe::CParameter::ChecksumFlag(true))
-        .map_err(|e| anyhow::anyhow!("zstd checksum flag failed: {}", zstd_safe::get_error_name(e)))?;
+        .map_err(|e| {
+            anyhow::anyhow!(
+                "zstd checksum flag failed: {}",
+                zstd_safe::get_error_name(e)
+            )
+        })?;
     cctx.set_parameter(zstd_safe::CParameter::ContentSizeFlag(true))
-        .map_err(|e| anyhow::anyhow!("zstd content size flag failed: {}", zstd_safe::get_error_name(e)))?;
+        .map_err(|e| {
+            anyhow::anyhow!(
+                "zstd content size flag failed: {}",
+                zstd_safe::get_error_name(e)
+            )
+        })?;
     if input.len() >= 1024 * 1024 {
         let _ = cctx.set_parameter(zstd_safe::CParameter::EnableLongDistanceMatching(true));
         let _ = cctx.set_parameter(zstd_safe::CParameter::WindowLog(25));
@@ -781,8 +817,9 @@ pub fn compress_block(codec: CodecId, level: i32, input: &[u8]) -> Result<Vec<u8
             let opts = xz2::stream::LzmaOptions::new_preset(level as u32)
                 .map_err(|e| anyhow::anyhow!("lzma2-bcj preset failed: {}", e))?;
             filters.lzma2(&opts);
-            let stream = xz2::stream::Stream::new_stream_encoder(&filters, xz2::stream::Check::Crc64)
-                .map_err(|e| anyhow::anyhow!("lzma2-bcj encoder init failed: {}", e))?;
+            let stream =
+                xz2::stream::Stream::new_stream_encoder(&filters, xz2::stream::Check::Crc64)
+                    .map_err(|e| anyhow::anyhow!("lzma2-bcj encoder init failed: {}", e))?;
             let mut encoder = xz2::bufread::XzEncoder::new_stream(input, stream);
             let bound = codec_compress_output_bound(CodecId::Lzma2Bcj, input.len());
             read_encoded_within_bound(&mut encoder, bound)
@@ -792,8 +829,8 @@ pub fn compress_block(codec: CodecId, level: i32, input: &[u8]) -> Result<Vec<u8
             // Match block size cleanly to slab length to avoid wasting RAM on small tail slabs
             let slab_mib = input.len().div_ceil(1_048_576).max(1) as u32;
             let eff_mib = bs_mib.min(slab_mib).max(1);
-            let block_size = bzip3::BlockSize::mib(eff_mib)
-                .unwrap_or_else(|| bzip3::BlockSize::mib(8).unwrap());
+            let block_size =
+                bzip3::BlockSize::mib(eff_mib).unwrap_or_else(|| bzip3::BlockSize::mib(8).unwrap());
             let mut encoder = bzip3::read::Bz3Encoder::new(input, block_size)
                 .map_err(|e| anyhow::anyhow!("bzip3 encoder init failed: {}", e))?;
             let bound = codec_compress_output_bound(CodecId::Bzip3, input.len());
@@ -843,9 +880,15 @@ pub fn compress_block(codec: CodecId, level: i32, input: &[u8]) -> Result<Vec<u8
     }
 }
 
-fn read_bounded_decode<R: Read>(reader: &mut R, expected_orig_len: usize, codec_name: &str) -> Result<Vec<u8>> {
+fn read_bounded_decode<R: Read>(
+    reader: &mut R,
+    expected_orig_len: usize,
+    codec_name: &str,
+) -> Result<Vec<u8>> {
     let mut out = Vec::with_capacity(expected_orig_len);
-    reader.take(expected_orig_len as u64).read_to_end(&mut out)?;
+    reader
+        .take(expected_orig_len as u64)
+        .read_to_end(&mut out)?;
     if out.len() != expected_orig_len {
         bail!(
             "{} decompressed size mismatch: got {}, expected {}",
@@ -888,9 +931,9 @@ pub fn decompress_block(codec: CodecId, input: &[u8], expected_orig_len: usize) 
             let mut dctx = cell.borrow_mut();
             let _ = dctx.set_parameter(zstd_safe::DParameter::WindowLogMax(27));
             let mut out = vec![0u8; expected_orig_len];
-            let written = dctx
-                .decompress(&mut out, input)
-                .map_err(|e| anyhow::anyhow!("zstd decompress failed: {}", zstd_safe::get_error_name(e)))?;
+            let written = dctx.decompress(&mut out, input).map_err(|e| {
+                anyhow::anyhow!("zstd decompress failed: {}", zstd_safe::get_error_name(e))
+            })?;
             if written != expected_orig_len {
                 bail!(
                     "zstd decompressed size mismatch: got {}, expected {}",

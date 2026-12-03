@@ -12,10 +12,10 @@ use crate::container::{
 use crate::io_engine::{read_exact_at, write_all_at};
 use crate::pool::{BudgetGuard, ByteBudget};
 use crate::protocol::{
-    DeadlineBufReader, DeadlineTcp, FLAG_ADMISSION_ERR, FLAG_ALLOW_RESP_LZ4,
-    FLAG_ALLOW_RESP_ZSTD1, FLAG_DECOMPRESS, FLAG_RETRY_BUSY, FLAG_WIRE_LZ4, FLAG_WIRE_ZSTD1,
-    FrameHeader, MsgType, OwnedDeadlineTcp, SecurityMode, WireCodec, WorkerCaps, arm_quickack,
-    client_handshake, tune_tcp_stream,
+    DeadlineBufReader, DeadlineTcp, FLAG_ADMISSION_ERR, FLAG_ALLOW_RESP_LZ4, FLAG_ALLOW_RESP_ZSTD1,
+    FLAG_DECOMPRESS, FLAG_RETRY_BUSY, FLAG_WIRE_LZ4, FLAG_WIRE_ZSTD1, FrameHeader, MsgType,
+    OwnedDeadlineTcp, SecurityMode, WireCodec, WorkerCaps, arm_quickack, client_handshake,
+    tune_tcp_stream,
 };
 use crate::resource::{NodeSpec, ProbedNode, local_worker_caps, resolve_target_addrs};
 use anyhow::{Context, Result, bail};
@@ -33,7 +33,13 @@ use std::thread;
 use std::time::{Duration, Instant};
 use xxhash_rust::xxh3::xxh3_64;
 
-type PendingStreamEntry = (Arc<WorkTask>, TaskAttemptGuard, Instant, u64, Option<BudgetGuard>);
+type PendingStreamEntry = (
+    Arc<WorkTask>,
+    TaskAttemptGuard,
+    Instant,
+    u64,
+    Option<BudgetGuard>,
+);
 
 const DEFAULT_SCHEDULER_FRAME_IO_TIMEOUT_MS: u64 = 20_000;
 
@@ -185,7 +191,10 @@ pub(crate) fn format_win_verbatim_abs_path(raw: &str) -> String {
 /// Join a resolved parent directory path and file name in native UTF-16 code units without lossy
 /// UTF-8 conversion, preserving isolated UTF-16 surrogates verbatim.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) fn build_win_pinned_dest_path_wide(resolved_parent: &[u16], file_name: &[u16]) -> Vec<u16> {
+pub(crate) fn build_win_pinned_dest_path_wide(
+    resolved_parent: &[u16],
+    file_name: &[u16],
+) -> Vec<u16> {
     const BSLASH: u16 = b'\\' as u16;
     const FSLASH: u16 = b'/' as u16;
     let mut end = resolved_parent.len();
@@ -203,11 +212,19 @@ pub(crate) fn build_win_pinned_dest_path_wide(resolved_parent: &[u16], file_name
 /// (e.g. from `GetFinalPathNameByHandleW`) and the original file name so `..` components in the
 /// user-supplied path cannot fail `ReplaceFileW` after adding `\\?\`.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) fn build_win_pinned_dest_path(resolved_parent: &Path, final_path: &Path) -> Result<PathBuf> {
+pub(crate) fn build_win_pinned_dest_path(
+    resolved_parent: &Path,
+    final_path: &Path,
+) -> Result<PathBuf> {
     let file_name = final_path
         .file_name()
         .filter(|n| !n.is_empty())
-        .with_context(|| format!("Windows destination path '{}' has no file name", final_path.display()))?;
+        .with_context(|| {
+            format!(
+                "Windows destination path '{}' has no file name",
+                final_path.display()
+            )
+        })?;
     #[cfg(windows)]
     {
         use std::os::windows::ffi::{OsStrExt, OsStringExt};
@@ -373,7 +390,10 @@ impl ScheduleMode {
             "auto" => Ok(Self::Auto),
             "force-all" | "force" | "all" => Ok(Self::ForceAll),
             "local-only" | "local" => Ok(Self::LocalOnly),
-            _ => bail!("invalid schedule mode '{}': use auto, force-all, or local-only", s),
+            _ => bail!(
+                "invalid schedule mode '{}': use auto, force-all, or local-only",
+                s
+            ),
         }
     }
 }
@@ -546,7 +566,8 @@ impl LocalPace {
     }
 
     fn record(&self, micros: u64) {
-        self.total_chunk_us.fetch_add(micros.max(1), Ordering::Relaxed);
+        self.total_chunk_us
+            .fetch_add(micros.max(1), Ordering::Relaxed);
         self.samples.fetch_add(1, Ordering::Relaxed);
     }
 
@@ -667,7 +688,9 @@ impl TaskAttemptGuard {
     fn dec_outstanding(&self) -> usize {
         self.task
             .outstanding_attempts
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |c| Some(c.saturating_sub(1)))
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |c| {
+                Some(c.saturating_sub(1))
+            })
             .unwrap_or(0)
             .saturating_sub(1)
     }
@@ -849,7 +872,12 @@ pub fn probe_nodes(specs: &[NodeSpec], token: &str, security: SecurityMode) -> V
     }
     slots
         .iter()
-        .map(|m| m.lock().unwrap().take().expect("probed node slot populated"))
+        .map(|m| {
+            m.lock()
+                .unwrap()
+                .take()
+                .expect("probed node slot populated")
+        })
         .collect()
 }
 
@@ -876,7 +904,10 @@ pub(crate) fn probe_single_node_with_timeout(
     }
 
     let res: Result<(WorkerCaps, f64, f64)> = (|| {
-        let mut stream = connect_first_timeout(&spec.target, Duration::from_secs(3).min(io_timeout.max(Duration::from_millis(50))))?;
+        let mut stream = connect_first_timeout(
+            &spec.target,
+            Duration::from_secs(3).min(io_timeout.max(Duration::from_millis(50))),
+        )?;
         tune_tcp_stream(&stream)?;
         let (mut cipher, caps) = client_handshake(&mut stream, token, security, 0, 0, 0)?;
 
@@ -1080,8 +1111,8 @@ fn run_compress_with_expected_parent(
     expected_parent_id: Option<crate::resource::PinnedDirId>,
 ) -> Result<JobSummary> {
     let label = params.input_path.display().to_string();
-    let in_file = File::open(params.input_path)
-        .with_context(|| format!("failed opening input {}", label))?;
+    let in_file =
+        File::open(params.input_path).with_context(|| format!("failed opening input {}", label))?;
     let total_orig_size = in_file.metadata()?.len();
     if total_orig_size == 0 {
         bail!("input file is empty");
@@ -1142,7 +1173,10 @@ pub fn run_pack(params: PackParams<'_>) -> Result<JobSummary> {
     let regular_files = plan.files.iter().filter(|f| !f.is_dir).count();
     let dirs = plan.files.len() - regular_files;
     if plan.total_bytes == 0 {
-        bail!("no readable non-empty files found in {}", params.source_dir.display());
+        bail!(
+            "no readable non-empty files found in {}",
+            params.source_dir.display()
+        );
     }
     if !params.quiet {
         println!(
@@ -1282,10 +1316,12 @@ fn run_compress_stream(
     let chunks_completed_counter = Arc::new(AtomicU64::new(0));
     let local_pace = Arc::new(LocalPace::new(local_threads));
     let active_sockets: ActiveSockets = Arc::new(Mutex::new(Vec::new()));
-    let completed_set: Arc<Mutex<HashSet<u64>>> =
-        Arc::new(Mutex::new(HashSet::with_capacity((total_chunks as usize).min(262_144))));
-    let produced_set: Arc<Mutex<HashSet<u64>>> =
-        Arc::new(Mutex::new(HashSet::with_capacity((total_chunks as usize).min(262_144))));
+    let completed_set: Arc<Mutex<HashSet<u64>>> = Arc::new(Mutex::new(HashSet::with_capacity(
+        (total_chunks as usize).min(262_144),
+    )));
+    let produced_set: Arc<Mutex<HashSet<u64>>> = Arc::new(Mutex::new(HashSet::with_capacity(
+        (total_chunks as usize).min(262_144),
+    )));
     let in_flight_remote: Arc<Mutex<HashMap<u64, InFlightEntry>>> =
         Arc::new(Mutex::new(HashMap::new()));
 
@@ -1302,10 +1338,7 @@ fn run_compress_stream(
             }
         })
         .collect();
-    let max_remote_score = remote_scores
-        .iter()
-        .copied()
-        .fold(1.0_f64, f64::max);
+    let max_remote_score = remote_scores.iter().copied().fold(1.0_f64, f64::max);
 
     let mut stats_vec: Vec<Arc<NodeStatsAtomic>> = Vec::with_capacity(active_nodes.len());
     for n in &active_nodes {
@@ -1328,8 +1361,11 @@ fn run_compress_stream(
     // without leaving worker threads spinning on a disconnected channel.
     let out_path = params.output_path.to_path_buf();
     let allow_overwrite = params.allow_overwrite;
-    let mut staged_out =
-        StagedSingleFile::create_with_expected_parent(&out_path, allow_overwrite, expected_parent_id)?;
+    let mut staged_out = StagedSingleFile::create_with_expected_parent(
+        &out_path,
+        allow_overwrite,
+        expected_parent_id,
+    )?;
     let out_file_for_writer = staged_out.take_file()?;
 
     let mut worker_handles = Vec::new();
@@ -1450,7 +1486,11 @@ fn run_compress_stream(
         }
 
         let mut writer = BufWriter::with_capacity(4 * 1024 * 1024, out_file);
-        let mut comp_cursor: u64 = if format == ContainerFormat::Sqz { 80 } else { 0 };
+        let mut comp_cursor: u64 = if format == ContainerFormat::Sqz {
+            80
+        } else {
+            0
+        };
         let mut pending: BTreeMap<u64, CompletedChunk> = BTreeMap::new();
         let mut entries: Vec<ChunkIndexEntry> = Vec::with_capacity(total_chunks as usize);
         let mut next_id = 0u64;
@@ -1490,7 +1530,8 @@ fn run_compress_stream(
 
             let st = &stats_writer[chunk.node_idx];
             st.chunks_won.fetch_add(1, Ordering::Relaxed);
-            st.orig_bytes.fetch_add(chunk.orig_len as u64, Ordering::Relaxed);
+            st.orig_bytes
+                .fetch_add(chunk.orig_len as u64, Ordering::Relaxed);
             st.wire_bytes.fetch_add(chunk.wire_bytes, Ordering::Relaxed);
 
             pending.insert(chunk.chunk_id, chunk);
@@ -1525,12 +1566,16 @@ fn run_compress_stream(
                 written_orig += ready.orig_len as u64;
                 next_id += 1;
 
-                if !quiet_w && total_orig_size >= 512 * 1024 * 1024 && last_progress.elapsed() >= Duration::from_secs(3) {
+                if !quiet_w
+                    && total_orig_size >= 512 * 1024 * 1024
+                    && last_progress.elapsed() >= Duration::from_secs(3)
+                {
                     let secs = start.elapsed().as_secs_f64().max(0.1);
                     let pct = (written_orig as f64 * 100.0) / total_orig_size as f64;
                     let mibs = (written_orig as f64 / 1048576.0) / secs;
                     let ratio = written_orig as f64 / comp_cursor.max(1) as f64;
-                    let eta = ((total_orig_size.saturating_sub(written_orig)) as f64 / 1048576.0) / mibs.max(0.1);
+                    let eta = ((total_orig_size.saturating_sub(written_orig)) as f64 / 1048576.0)
+                        / mibs.max(0.1);
                     println!(
                         "  [progress] {:5.1}% | {:.2}/{:.2} GiB -> {:.2} GiB ({:.2}x) | {:.1} MiB/s | dedup={:.1} MiB | raw-skip={:.1} MiB | ETA {:.0}s",
                         pct,
@@ -1610,21 +1655,24 @@ fn run_compress_stream(
                     dedup_saved_bytes.fetch_add(actual_len as u64, Ordering::Relaxed);
                     drop(buf);
                     drop(guard);
-                    if res_tx.send(CompletedChunk {
-                        chunk_id,
-                        orig_offset: offset,
-                        orig_len: actual_len,
-                        orig_xxh3: xxh,
-                        orig_zst_xxh64: None,
-                        chunk_flags: CHUNK_FLAG_DEDUP_REF,
-                        slab_codec: CodecId::Raw,
-                        dedup_ref_chunk_id: Some(prev_chunk_id),
-                        output: Vec::new(),
-                        node_idx: local_node_idx,
-                        was_hedged: false,
-                        wire_bytes: 0,
-                        _output_budget: None,
-                    }).is_err() {
+                    if res_tx
+                        .send(CompletedChunk {
+                            chunk_id,
+                            orig_offset: offset,
+                            orig_len: actual_len,
+                            orig_xxh3: xxh,
+                            orig_zst_xxh64: None,
+                            chunk_flags: CHUNK_FLAG_DEDUP_REF,
+                            slab_codec: CodecId::Raw,
+                            dedup_ref_chunk_id: Some(prev_chunk_id),
+                            output: Vec::new(),
+                            node_idx: local_node_idx,
+                            was_hedged: false,
+                            wire_bytes: 0,
+                            _output_budget: None,
+                        })
+                        .is_err()
+                    {
                         break;
                     }
                     offset += actual_len as u64;
@@ -1637,21 +1685,24 @@ fn run_compress_stream(
             // 2. Zero-CPU Incompressible Slab Bypass (<0.05 ms entropy probe)
             if use_entropy_bypass && is_likely_incompressible(&buf) {
                 raw_bypass_bytes.fetch_add(actual_len as u64, Ordering::Relaxed);
-                if res_tx.send(CompletedChunk {
-                    chunk_id,
-                    orig_offset: offset,
-                    orig_len: actual_len,
-                    orig_xxh3: xxh,
-                    orig_zst_xxh64: None,
-                    chunk_flags: CHUNK_FLAG_RAW_STORED,
-                    slab_codec: CodecId::Raw,
-                    dedup_ref_chunk_id: None,
-                    output: buf,
-                    node_idx: local_node_idx,
-                    was_hedged: false,
-                    wire_bytes: 0,
-                    _output_budget: Some(guard),
-                }).is_err() {
+                if res_tx
+                    .send(CompletedChunk {
+                        chunk_id,
+                        orig_offset: offset,
+                        orig_len: actual_len,
+                        orig_xxh3: xxh,
+                        orig_zst_xxh64: None,
+                        chunk_flags: CHUNK_FLAG_RAW_STORED,
+                        slab_codec: CodecId::Raw,
+                        dedup_ref_chunk_id: None,
+                        output: buf,
+                        node_idx: local_node_idx,
+                        was_hedged: false,
+                        wire_bytes: 0,
+                        _output_budget: Some(guard),
+                    })
+                    .is_err()
+                {
                     break;
                 }
                 offset += actual_len as u64;
@@ -1671,7 +1722,9 @@ fn run_compress_stream(
             };
             let work_mem = codec_encode_working_mem(slab_codec, slab_level, actual_len);
             let work_guard = if work_mem > 0 {
-                let Some(wg) = mem_budget.acquire_additional(work_mem, to_read.saturating_add(out_bound)) else {
+                let Some(wg) =
+                    mem_budget.acquire_additional(work_mem, to_read.saturating_add(out_bound))
+                else {
                     break;
                 };
                 Some(wg)
@@ -2246,7 +2299,14 @@ pub(crate) unsafe fn unix_openat_inspect_no_read(
 ) -> libc::c_int {
     #[cfg(target_os = "linux")]
     {
-        unsafe { libc::openat(dir_fd, name.as_ptr(), libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC, 0) }
+        unsafe {
+            libc::openat(
+                dir_fd,
+                name.as_ptr(),
+                libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                0,
+            )
+        }
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -2293,7 +2353,8 @@ fn unix_sync_pinned_dir(dest_dir_f: &File, context: &str) -> Result<()> {
         if matches!(err.raw_os_error(), Some(libc::EACCES | libc::EPERM)) {
             return Ok(());
         }
-        return Err(err).with_context(|| format!("failed opening directory for sync ({})", context));
+        return Err(err)
+            .with_context(|| format!("failed opening directory for sync ({})", context));
     }
     let sync_f = unsafe { File::from_raw_fd(sfd) };
     crate::archiver::unix_sync_dir_best_effort(&sync_f, context)
@@ -2340,7 +2401,10 @@ impl StagedSingleFile {
             let mut pst: libc::stat = unsafe { std::mem::zeroed() };
             if unsafe { libc::fstat(pf.as_raw_fd(), &mut pst) } != 0 {
                 return Err(std::io::Error::last_os_error()).with_context(|| {
-                    format!("failed inspecting output parent directory {}", parent.display())
+                    format!(
+                        "failed inspecting output parent directory {}",
+                        parent.display()
+                    )
                 });
             }
             let pid = (pst.st_dev as u64, pst.st_ino as u64);
@@ -2377,12 +2441,18 @@ impl StagedSingleFile {
             })?;
             let (p_attrs, p_vol, p_hi, p_lo) = crate::resource::win_handle_identity(&ph)
                 .with_context(|| {
-                    format!("failed querying output parent directory identity {}", parent.display())
+                    format!(
+                        "failed querying output parent directory identity {}",
+                        parent.display()
+                    )
                 })?;
             if (p_attrs & FILE_ATTRIBUTE_DIRECTORY) == 0
                 || (p_attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0
             {
-                bail!("output parent directory {} is not a real directory", parent.display());
+                bail!(
+                    "output parent directory {} is not a real directory",
+                    parent.display()
+                );
             }
             let pid = (p_vol, p_hi, p_lo);
             if let Some(expected_id) = expected_parent_id
@@ -2437,7 +2507,10 @@ impl StagedSingleFile {
                         continue;
                     }
                     return Err(err).with_context(|| {
-                        format!("failed creating staged output dir for {}", final_path.display())
+                        format!(
+                            "failed creating staged output dir for {}",
+                            final_path.display()
+                        )
                     });
                 }
                 let dir_file = match crate::archiver::unix_open_newly_created_dir_0700(
@@ -2462,7 +2535,11 @@ impl StagedSingleFile {
                     libc::openat(
                         dir_file.as_raw_fd(),
                         c_out.as_ptr(),
-                        libc::O_RDWR | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                        libc::O_RDWR
+                            | libc::O_CREAT
+                            | libc::O_EXCL
+                            | libc::O_NOFOLLOW
+                            | libc::O_CLOEXEC,
                         0o600,
                     )
                 };
@@ -2497,7 +2574,10 @@ impl StagedSingleFile {
                         );
                     }
                     return Err(err).with_context(|| {
-                        format!("failed inspecting staged output for {}", final_path.display())
+                        format!(
+                            "failed inspecting staged output for {}",
+                            final_path.display()
+                        )
                     });
                 }
                 let staged_file_id = (f_st.st_dev as u64, f_st.st_ino as u64);
@@ -2519,7 +2599,10 @@ impl StagedSingleFile {
                         );
                     }
                     return Err(err).with_context(|| {
-                        format!("failed clearing inherited macOS ACL on staged output for {}", final_path.display())
+                        format!(
+                            "failed clearing inherited macOS ACL on staged output for {}",
+                            final_path.display()
+                        )
                     });
                 }
                 let mut staged = Self {
@@ -2538,7 +2621,10 @@ impl StagedSingleFile {
                 };
                 let verify_f = match staged.file.as_ref() {
                     Some(fh) => fh.try_clone().with_context(|| {
-                        format!("failed retaining verification handle for {}", final_path.display())
+                        format!(
+                            "failed retaining verification handle for {}",
+                            final_path.display()
+                        )
                     })?,
                     None => bail!("staged output handle missing"),
                 };
@@ -2562,29 +2648,38 @@ impl StagedSingleFile {
                     Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
                     Err(e) => {
                         return Err(e).with_context(|| {
-                            format!("failed creating staged output dir for {}", final_path.display())
+                            format!(
+                                "failed creating staged output dir for {}",
+                                final_path.display()
+                            )
                         });
                     }
                 }
                 let dir_handle = crate::resource::open_win_dir_pinned_for_delete(&stage_dir)
                     .context("failed pinning Windows staging dir")?;
-                let (d_attrs, d_vol, d_hi, d_lo) = match crate::resource::win_handle_identity(&dir_handle) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        drop(dir_handle);
-                        return Err(e).context("failed querying Windows staging dir identity");
-                    }
-                };
+                let (d_attrs, d_vol, d_hi, d_lo) =
+                    match crate::resource::win_handle_identity(&dir_handle) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            drop(dir_handle);
+                            return Err(e).context("failed querying Windows staging dir identity");
+                        }
+                    };
                 if (d_attrs & FILE_ATTRIBUTE_DIRECTORY) == 0
                     || (d_attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0
                 {
                     drop(dir_handle);
-                    bail!("staging dir {} is not a real directory", stage_dir.display());
+                    bail!(
+                        "staging dir {} is not a real directory",
+                        stage_dir.display()
+                    );
                 }
                 let stage_label = format!("Windows staging dir {}", stage_dir.display());
-                if let Err(e) =
-                    crate::resource::verify_win_handle_private_dacl(&dir_handle, &user_sid, &stage_label)
-                {
+                if let Err(e) = crate::resource::verify_win_handle_private_dacl(
+                    &dir_handle,
+                    &user_sid,
+                    &stage_label,
+                ) {
                     drop(dir_handle);
                     return Err(e);
                 }
@@ -2602,16 +2697,19 @@ impl StagedSingleFile {
                 let chk_ok = crate::resource::open_win_dir_pinned_share_delete(&verified_dir)
                     .and_then(|h| crate::resource::win_handle_identity(&h))
                     .map(|(a, v, hi, lo)| {
-                        (a & FILE_ATTRIBUTE_REPARSE_POINT) == 0 && (v, hi, lo) == (d_vol, d_hi, d_lo)
+                        (a & FILE_ATTRIBUTE_REPARSE_POINT) == 0
+                            && (v, hi, lo) == (d_vol, d_hi, d_lo)
                     })
                     .unwrap_or(false);
                 if !chk_ok {
                     windows_cleanup_pinned_stage_dir(dir_handle, None);
                     bail!("Windows staging dir identity changed while restricting ACL");
                 }
-                if let Err(e) =
-                    crate::resource::verify_win_handle_private_dacl(&dir_handle, &user_sid, &stage_label)
-                {
+                if let Err(e) = crate::resource::verify_win_handle_private_dacl(
+                    &dir_handle,
+                    &user_sid,
+                    &stage_label,
+                ) {
                     windows_cleanup_pinned_stage_dir(dir_handle, None);
                     return Err(e);
                 }
@@ -2672,7 +2770,10 @@ impl StagedSingleFile {
                 };
                 let verify_f = match staged.file.as_ref() {
                     Some(fh) => fh.try_clone().with_context(|| {
-                        format!("failed retaining verification handle for {}", final_path.display())
+                        format!(
+                            "failed retaining verification handle for {}",
+                            final_path.display()
+                        )
                     })?,
                     None => bail!("staged output handle missing"),
                 };
@@ -2704,7 +2805,10 @@ impl StagedSingleFile {
                 };
                 let verify_f = match staged.file.as_ref() {
                     Some(fh) => fh.try_clone().with_context(|| {
-                        format!("failed retaining verification handle for {}", final_path.display())
+                        format!(
+                            "failed retaining verification handle for {}",
+                            final_path.display()
+                        )
                     })?,
                     None => bail!("staged output handle missing"),
                 };
@@ -2712,7 +2816,10 @@ impl StagedSingleFile {
                 return Ok(staged);
             }
         }
-        bail!("failed allocating unique staging file for {}", final_path.display())
+        bail!(
+            "failed allocating unique staging file for {}",
+            final_path.display()
+        )
     }
 
     fn take_file(&mut self) -> Result<File> {
@@ -2784,7 +2891,10 @@ impl StagedSingleFile {
                 } != 0
             {
                 return Err(std::io::Error::last_os_error()).with_context(|| {
-                    format!("failed verifying staged output identity for {}", self.final_path.display())
+                    format!(
+                        "failed verifying staged output identity for {}",
+                        self.final_path.display()
+                    )
                 });
             }
             if st_fd.st_dev != st_entry.st_dev || st_fd.st_ino != st_entry.st_ino {
@@ -2822,7 +2932,10 @@ impl StagedSingleFile {
             // pinned at setup; refuse to modify a rotated or replaced directory.
             let verify_parent_unchanged = || -> Result<()> {
                 let cur_pf = unix_open_dir_pin(&c_parent).with_context(|| {
-                    format!("output parent directory {} is no longer accessible", parent.display())
+                    format!(
+                        "output parent directory {} is no longer accessible",
+                        parent.display()
+                    )
                 })?;
                 let mut cur_pst: libc::stat = unsafe { std::mem::zeroed() };
                 if unsafe { libc::fstat(cur_pf.as_raw_fd(), &mut cur_pst) } != 0
@@ -2838,9 +2951,11 @@ impl StagedSingleFile {
             verify_parent_unchanged()?;
             let final_display = self.final_path.display().to_string();
 
-            let mut captured_dest: Option<((u64, u64), crate::archiver::UnixDestRestrictions)> = None;
+            let mut captured_dest: Option<((u64, u64), crate::archiver::UnixDestRestrictions)> =
+                None;
             if self.allow_overwrite {
-                let dst_fd = unsafe { unix_openat_inspect_no_read(dest_dir_f.as_raw_fd(), &c_final) };
+                let dst_fd =
+                    unsafe { unix_openat_inspect_no_read(dest_dir_f.as_raw_fd(), &c_final) };
                 if dst_fd >= 0 {
                     let dst_f = unsafe { File::from_raw_fd(dst_fd) };
                     let mut dst_st: libc::stat = unsafe { std::mem::zeroed() };
@@ -2878,10 +2993,12 @@ impl StagedSingleFile {
                 // in `dest_dir_f` BEFORE widening permissions from 0600 and publishing.
                 #[cfg(target_os = "macos")]
                 {
-                    if let Some(ref inherited_acl) = crate::archiver::unix_capture_macos_inherited_file_acl(
-                        dest_dir_f.as_raw_fd(),
-                        &final_display,
-                    )? {
+                    if let Some(ref inherited_acl) =
+                        crate::archiver::unix_capture_macos_inherited_file_acl(
+                            dest_dir_f.as_raw_fd(),
+                            &final_display,
+                        )?
+                    {
                         crate::archiver::unix_apply_and_verify_macos_acl(
                             tmp_f.as_raw_fd(),
                             Some(inherited_acl.as_slice()),
@@ -2925,9 +3042,9 @@ impl StagedSingleFile {
                     }
                 }
             }
-            tmp_f.sync_all().with_context(|| {
-                format!("failed syncing staged output for {}", final_display)
-            })?;
+            tmp_f
+                .sync_all()
+                .with_context(|| format!("failed syncing staged output for {}", final_display))?;
 
             if let Some(hook) = after_sync_hook {
                 hook(&self.final_path);
@@ -2948,7 +3065,8 @@ impl StagedSingleFile {
                 // RENAME_EXCHANGE so any change during sync_all fails closed without displacing
                 // or risking an unsafe exchange rollback.
                 {
-                    let pre_fd = unsafe { unix_openat_inspect_no_read(dest_dir_f.as_raw_fd(), &c_final) };
+                    let pre_fd =
+                        unsafe { unix_openat_inspect_no_read(dest_dir_f.as_raw_fd(), &c_final) };
                     if pre_fd < 0 {
                         return Err(std::io::Error::last_os_error()).with_context(|| {
                             format!(
@@ -2988,7 +3106,9 @@ impl StagedSingleFile {
                         // while `dest_dir/final` still holds our private 0600 staged inode (`tmp_f`).
                         // Revalidate destination identity + restrictions and published identity BEFORE widening permissions.
                         let verify_and_apply_res: Result<()> = (|| {
-                            let old_fd = unsafe { unix_openat_inspect_no_read(stage_dir_f.as_raw_fd(), &c_out) };
+                            let old_fd = unsafe {
+                                unix_openat_inspect_no_read(stage_dir_f.as_raw_fd(), &c_out)
+                            };
                             if old_fd < 0 {
                                 return Err(std::io::Error::last_os_error()).with_context(|| {
                                     format!(
@@ -3008,8 +3128,10 @@ impl StagedSingleFile {
                                     final_display
                                 );
                             }
-                            let displaced_restr =
-                                crate::archiver::unix_capture_file_restrictions(&old_f, &final_display)?;
+                            let displaced_restr = crate::archiver::unix_capture_file_restrictions(
+                                &old_f,
+                                &final_display,
+                            )?;
                             if !restrictions_equal(&displaced_restr, &captured_restr) {
                                 bail!(
                                     "security: destination '{}' access restrictions changed before overwrite publish",
@@ -3067,10 +3189,9 @@ impl StagedSingleFile {
                                 )
                             });
                         }
-                        if let Err(sync_err) = unix_sync_pinned_dir(
-                            dest_dir_f,
-                            "single-file overwrite publication",
-                        ) {
+                        if let Err(sync_err) =
+                            unix_sync_pinned_dir(dest_dir_f, "single-file overwrite publication")
+                        {
                             self.published = true;
                             return Err(sync_err).with_context(|| {
                                 format!(
@@ -3116,15 +3237,19 @@ impl StagedSingleFile {
                             &c_bak,
                         ) {
                             Ok(crate::archiver::UnixNoReplaceOutcome::Moved) => {}
-                            Ok(crate::archiver::UnixNoReplaceOutcome::LinkedSourceRemains(unlink_err)) => {
+                            Ok(crate::archiver::UnixNoReplaceOutcome::LinkedSourceRemains(
+                                unlink_err,
+                            )) => {
                                 // Original still exists at `dest_dir/c_final` AND `stage_dir/c_bak` aliases it;
                                 // remove the verified backup alias (recording for Drop retry if unlink fails)
                                 // and abort BEFORE publishing the replacement.
-                                if let Err(cl_err) = crate::archiver::unix_unlink_verified_regular_in_dir(
-                                    stage_dir_f.as_raw_fd(),
-                                    &c_bak,
-                                    expected_dest_id,
-                                ) {
+                                if let Err(cl_err) =
+                                    crate::archiver::unix_unlink_verified_regular_in_dir(
+                                        stage_dir_f.as_raw_fd(),
+                                        &c_bak,
+                                        expected_dest_id,
+                                    )
+                                {
                                     self.extra_stage_alias = Some((c_bak, expected_dest_id));
                                     return Err(unlink_err).with_context(|| {
                                         format!(
@@ -3142,15 +3267,23 @@ impl StagedSingleFile {
                             }
                             Err(re) => {
                                 return Err(re).with_context(|| {
-                                    format!("failed preserving original destination '{}'", final_display)
+                                    format!(
+                                        "failed preserving original destination '{}'",
+                                        final_display
+                                    )
                                 });
                             }
                         }
                         let verify_bak: Result<()> = (|| {
-                            let bak_fd = unsafe { unix_openat_inspect_no_read(stage_dir_f.as_raw_fd(), &c_bak) };
+                            let bak_fd = unsafe {
+                                unix_openat_inspect_no_read(stage_dir_f.as_raw_fd(), &c_bak)
+                            };
                             if bak_fd < 0 {
                                 return Err(std::io::Error::last_os_error()).with_context(|| {
-                                    format!("failed inspecting displaced backup for '{}'", final_display)
+                                    format!(
+                                        "failed inspecting displaced backup for '{}'",
+                                        final_display
+                                    )
                                 });
                             }
                             let bak_f = unsafe { File::from_raw_fd(bak_fd) };
@@ -3164,8 +3297,10 @@ impl StagedSingleFile {
                                     final_display
                                 );
                             }
-                            let displaced_restr =
-                                crate::archiver::unix_capture_file_restrictions(&bak_f, &final_display)?;
+                            let displaced_restr = crate::archiver::unix_capture_file_restrictions(
+                                &bak_f,
+                                &final_display,
+                            )?;
                             if !restrictions_equal(&displaced_restr, &captured_restr) {
                                 bail!(
                                     "security: destination '{}' access restrictions changed before overwrite publish",
@@ -3257,10 +3392,9 @@ impl StagedSingleFile {
                                 });
                             }
                         };
-                        if let Err(sync_err) = unix_sync_pinned_dir(
-                            dest_dir_f,
-                            "single-file overwrite publication",
-                        ) {
+                        if let Err(sync_err) =
+                            unix_sync_pinned_dir(dest_dir_f, "single-file overwrite publication")
+                        {
                             self.published = true;
                             return Err(sync_err).with_context(|| {
                                 format!(
@@ -3275,7 +3409,9 @@ impl StagedSingleFile {
                             &c_bak,
                             expected_dest_id,
                         );
-                        if let crate::archiver::UnixNoReplaceOutcome::LinkedSourceRemains(unlink_err) = pub_outcome
+                        if let crate::archiver::UnixNoReplaceOutcome::LinkedSourceRemains(
+                            unlink_err,
+                        ) = pub_outcome
                             && crate::archiver::unix_unlink_verified_regular_in_dir(
                                 stage_dir_f.as_raw_fd(),
                                 &c_out,
@@ -3422,7 +3558,10 @@ impl StagedSingleFile {
                 bail!("staged output identity changed before publish");
             }
             tmp_f.sync_all().with_context(|| {
-                format!("failed syncing staged output for {}", self.final_path.display())
+                format!(
+                    "failed syncing staged output for {}",
+                    self.final_path.display()
+                )
             })?;
             drop(tmp_f);
 
@@ -3445,11 +3584,17 @@ impl StagedSingleFile {
                 crate::resource::open_win_dir_pinned(parent)
             }
             .with_context(|| {
-                format!("output parent directory {} is no longer accessible", parent.display())
+                format!(
+                    "output parent directory {} is no longer accessible",
+                    parent.display()
+                )
             })?;
             let (_, cp_vol, cp_hi, cp_lo) = crate::resource::win_handle_identity(&cur_parent_h)
                 .with_context(|| {
-                    format!("failed verifying output parent directory {}", parent.display())
+                    format!(
+                        "failed verifying output parent directory {}",
+                        parent.display()
+                    )
                 })?;
             drop(cur_parent_h);
             if (cp_vol, cp_hi, cp_lo) != self.dest_parent_id {
@@ -3459,14 +3604,17 @@ impl StagedSingleFile {
                 );
             }
             let final_display = self.final_path.display().to_string();
-            let resolved_parent_path = crate::resource::win_final_path_by_handle(dest_parent_handle)
-                .with_context(|| {
-                    format!(
-                        "failed resolving pinned output parent directory for '{}'",
-                        final_display
-                    )
-                })?;
-            let resolved_dst_path = build_win_pinned_dest_path(&resolved_parent_path, &self.final_path)?;
+            let resolved_parent_path = crate::resource::win_final_path_by_handle(
+                dest_parent_handle,
+            )
+            .with_context(|| {
+                format!(
+                    "failed resolving pinned output parent directory for '{}'",
+                    final_display
+                )
+            })?;
+            let resolved_dst_path =
+                build_win_pinned_dest_path(&resolved_parent_path, &self.final_path)?;
 
             let res = if self.allow_overwrite {
                 let backup_path = self.stage_dir.join("orig_backup");
@@ -3720,7 +3868,11 @@ fn run_extract_internal(
     if !params.quiet {
         println!(
             "[crushgrid] {} {} ({:.2} MiB -> {:.2} MiB) | codec={} | fmt={:?} | chunks={} | files={} | nodes={} ({}T) | sched={:?}",
-            if is_dir_unpack { "Unpack" } else { "Decompress" },
+            if is_dir_unpack {
+                "Unpack"
+            } else {
+                "Decompress"
+            },
             params.input_path.display(),
             comp_bytes as f64 / 1048576.0,
             total_orig_size as f64 / 1048576.0,
@@ -3740,7 +3892,9 @@ fn run_extract_internal(
             bail!("pinned scratch directory decompress requires a single-file archive");
         }
         if manifest.files.is_empty() {
-            bail!("archive does not contain a directory file manifest; use `decompress` for single-file archives");
+            bail!(
+                "archive does not contain a directory file manifest; use `decompress` for single-file archives"
+            );
         }
         ExtractSink::MultiFile(Box::new(MultiFileUnpacker::prepare(
             params.output_path,
@@ -3772,10 +3926,12 @@ fn run_extract_internal(
     let chunks_completed_counter = Arc::new(AtomicU64::new(0));
     let local_pace = Arc::new(LocalPace::new(local_threads));
     let active_sockets: ActiveSockets = Arc::new(Mutex::new(Vec::new()));
-    let completed_set: Arc<Mutex<HashSet<u64>>> =
-        Arc::new(Mutex::new(HashSet::with_capacity((total_chunks as usize).min(262_144))));
-    let produced_set: Arc<Mutex<HashSet<u64>>> =
-        Arc::new(Mutex::new(HashSet::with_capacity((total_chunks as usize).min(262_144))));
+    let completed_set: Arc<Mutex<HashSet<u64>>> = Arc::new(Mutex::new(HashSet::with_capacity(
+        (total_chunks as usize).min(262_144),
+    )));
+    let produced_set: Arc<Mutex<HashSet<u64>>> = Arc::new(Mutex::new(HashSet::with_capacity(
+        (total_chunks as usize).min(262_144),
+    )));
     let in_flight_remote: Arc<Mutex<HashMap<u64, InFlightEntry>>> =
         Arc::new(Mutex::new(HashMap::new()));
 
@@ -3963,7 +4119,8 @@ fn run_extract_internal(
 
             let st = &stats_w[chunk.node_idx];
             st.chunks_won.fetch_add(1, Ordering::Relaxed);
-            st.orig_bytes.fetch_add(chunk.orig_len as u64, Ordering::Relaxed);
+            st.orig_bytes
+                .fetch_add(chunk.orig_len as u64, Ordering::Relaxed);
             st.wire_bytes.fetch_add(chunk.wire_bytes, Ordering::Relaxed);
             written_chunks += 1;
         }
@@ -4002,7 +4159,9 @@ fn run_extract_internal(
                     comp_bytes
                 );
             }
-            if (entry.orig_len as usize) > max_slab_orig || (entry.comp_len as usize) > max_slab_comp {
+            if (entry.orig_len as usize) > max_slab_orig
+                || (entry.comp_len as usize) > max_slab_comp
+            {
                 if manifest.format == ContainerFormat::ZstdSeekable {
                     bail!(
                         "unsupported .zst seekable frame {}: size (orig={} B, comp={} B) exceeds maximum supported frame size ({} MiB / {} MiB)",
@@ -4040,21 +4199,24 @@ fn run_extract_internal(
                     );
                 }
                 produced_set.lock().unwrap().insert(entry.chunk_id);
-                if res_tx.send(CompletedChunk {
-                    chunk_id: entry.chunk_id,
-                    orig_offset: entry.orig_offset,
-                    orig_len: orig_len_sz,
-                    orig_xxh3: entry.xxh3_64,
-                    orig_zst_xxh64: expected_zst_xxh64,
-                    chunk_flags: entry.chunk_flags,
-                    slab_codec: CodecId::Raw,
-                    dedup_ref_chunk_id: None,
-                    output: comp_buf,
-                    node_idx: local_node_idx,
-                    was_hedged: false,
-                    wire_bytes: 0,
-                    _output_budget: Some(in_guard),
-                }).is_err() {
+                if res_tx
+                    .send(CompletedChunk {
+                        chunk_id: entry.chunk_id,
+                        orig_offset: entry.orig_offset,
+                        orig_len: orig_len_sz,
+                        orig_xxh3: entry.xxh3_64,
+                        orig_zst_xxh64: expected_zst_xxh64,
+                        chunk_flags: entry.chunk_flags,
+                        slab_codec: CodecId::Raw,
+                        dedup_ref_chunk_id: None,
+                        output: comp_buf,
+                        node_idx: local_node_idx,
+                        was_hedged: false,
+                        wire_bytes: 0,
+                        _output_budget: Some(in_guard),
+                    })
+                    .is_err()
+                {
                     break;
                 }
                 continue;
@@ -4065,7 +4227,9 @@ fn run_extract_internal(
             };
             let work_mem = codec_decode_working_mem(entry.slab_codec, &comp_buf);
             let work_guard = if work_mem > 0 {
-                let Some(wg) = mem_budget.acquire_additional(work_mem, comp_len_sz.saturating_add(orig_len_sz)) else {
+                let Some(wg) = mem_budget
+                    .acquire_additional(work_mem, comp_len_sz.saturating_add(orig_len_sz))
+                else {
                     break;
                 };
                 Some(wg)
@@ -4076,7 +4240,9 @@ fn run_extract_internal(
                 let aead_tx_mem = crate::protocol::HEADER_LEN
                     .saturating_add(comp_len_sz)
                     .saturating_add(crate::protocol::AEAD_TAG_LEN);
-                let held_now = comp_len_sz.saturating_add(orig_len_sz).saturating_add(work_mem);
+                let held_now = comp_len_sz
+                    .saturating_add(orig_len_sz)
+                    .saturating_add(work_mem);
                 let Some(tg) = mem_budget.acquire_additional(aead_tx_mem, held_now) else {
                     break;
                 };
@@ -4179,7 +4345,14 @@ fn run_extract_internal(
     };
 
     if !params.quiet {
-        print_job_summary(if is_dir_unpack { "UNPACK" } else { "DECOMPRESS" }, &summary);
+        print_job_summary(
+            if is_dir_unpack {
+                "UNPACK"
+            } else {
+                "DECOMPRESS"
+            },
+            &summary,
+        );
     }
     Ok(summary)
 }
@@ -4202,12 +4375,18 @@ pub fn run_inspect(path: &Path, list_files: bool) -> Result<()> {
     let raw_chunks = m
         .entries
         .iter()
-        .filter(|e| (e.chunk_flags & CHUNK_FLAG_RAW_STORED) != 0 && (e.chunk_flags & CHUNK_FLAG_DEDUP_REF) == 0)
+        .filter(|e| {
+            (e.chunk_flags & CHUNK_FLAG_RAW_STORED) != 0
+                && (e.chunk_flags & CHUNK_FLAG_DEDUP_REF) == 0
+        })
         .count();
     let raw_bytes: u64 = m
         .entries
         .iter()
-        .filter(|e| (e.chunk_flags & CHUNK_FLAG_RAW_STORED) != 0 && (e.chunk_flags & CHUNK_FLAG_DEDUP_REF) == 0)
+        .filter(|e| {
+            (e.chunk_flags & CHUNK_FLAG_RAW_STORED) != 0
+                && (e.chunk_flags & CHUNK_FLAG_DEDUP_REF) == 0
+        })
         .map(|e| e.orig_len as u64)
         .sum();
 
@@ -4225,7 +4404,12 @@ pub fn run_inspect(path: &Path, list_files: bool) -> Result<()> {
         .collect();
 
     println!("\n=== crushgrid Inspect: {} ===", path.display());
-    println!("  Format          : {:?} | Primary Codec: {} | Slabs: [{}]", m.format, m.codec.name(), codec_summary.join(", "));
+    println!(
+        "  Format          : {:?} | Primary Codec: {} | Slabs: [{}]",
+        m.format,
+        m.codec.name(),
+        codec_summary.join(", ")
+    );
     println!(
         "  Original Size   : {:.2} MiB ({:.2} GiB)",
         m.total_orig_size as f64 / 1048576.0,
@@ -4251,7 +4435,11 @@ pub fn run_inspect(path: &Path, list_files: bool) -> Result<()> {
     }
     if !m.files.is_empty() {
         let regular = m.files.iter().filter(|x| !x.is_dir).count();
-        println!("  Packed Entries  : {} files, {} dirs", regular, m.files.len() - regular);
+        println!(
+            "  Packed Entries  : {} files, {} dirs",
+            regular,
+            m.files.len() - regular
+        );
         if list_files {
             println!("\n  {:<12} PATH", "SIZE (KiB)");
             println!("  {}", "-".repeat(64));
@@ -4575,8 +4763,8 @@ fn handle_remote_task_failure(
     sockets_rx: &Mutex<Vec<(u64, TcpStream)>>,
 ) -> bool {
     let cid = task.chunk_id;
-    let already_done = completed_rx.lock().unwrap().contains(&cid)
-        || produced_rx.lock().unwrap().contains(&cid);
+    let already_done =
+        completed_rx.lock().unwrap().contains(&cid) || produced_rx.lock().unwrap().contains(&cid);
     if already_done {
         return false;
     }
@@ -4657,8 +4845,8 @@ fn handle_remote_task_failure(
     }
     inflight_rx.lock().unwrap().remove(&cid);
     let remaining = attempt.finish_and_remaining();
-    let won_now = completed_rx.lock().unwrap().contains(&cid)
-        || produced_rx.lock().unwrap().contains(&cid);
+    let won_now =
+        completed_rx.lock().unwrap().contains(&cid) || produced_rx.lock().unwrap().contains(&cid);
     if remaining == 0 && !won_now {
         eprintln!(
             "[remote {}#{}] chunk {} failed permanently after {} retries: {}",
@@ -5985,7 +6173,8 @@ pub fn run_net_bench(
     security: SecurityMode,
     total_mib: usize,
 ) -> Result<()> {
-    let io_timeout = Duration::from_secs(60).max(Duration::from_secs((total_mib as u64).saturating_mul(2)));
+    let io_timeout =
+        Duration::from_secs(60).max(Duration::from_secs((total_mib as u64).saturating_mul(2)));
     run_net_bench_with_timeout(specs, token, security, total_mib, io_timeout)
 }
 
@@ -6001,13 +6190,24 @@ pub(crate) fn run_net_bench_with_timeout(
     }
     let chunk_bytes = 1024 * 1024usize;
     let actual_total_mib = total_mib.checked_mul(2).ok_or_else(|| {
-        anyhow::anyhow!("--mib {} is too large to represent bidirectional benchmark size", total_mib)
+        anyhow::anyhow!(
+            "--mib {} is too large to represent bidirectional benchmark size",
+            total_mib
+        )
     })?;
-    let total_one_way_bytes = (total_mib as u64).checked_mul(chunk_bytes as u64).ok_or_else(|| {
-        anyhow::anyhow!("--mib {} is too large to represent one-way benchmark byte count", total_mib)
-    })?;
+    let total_one_way_bytes = (total_mib as u64)
+        .checked_mul(chunk_bytes as u64)
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "--mib {} is too large to represent one-way benchmark byte count",
+                total_mib
+            )
+        })?;
     if total_one_way_bytes.checked_mul(2).is_none() {
-        bail!("--mib {} is too large to represent bidirectional benchmark byte count", total_mib);
+        bail!(
+            "--mib {} is too large to represent bidirectional benchmark byte count",
+            total_mib
+        );
     }
     if Instant::now().checked_add(io_timeout).is_none() {
         bail!(
@@ -6043,7 +6243,8 @@ pub(crate) fn run_net_bench_with_timeout(
                     Duration::from_secs(5).min(io_timeout.max(Duration::from_millis(50))),
                 )?;
                 tune_tcp_stream(&stream)?;
-                let (mut cipher, _caps) = client_handshake(&mut stream, &tok, security, sid as u16, 0, 0)?;
+                let (mut cipher, _caps) =
+                    client_handshake(&mut stream, &tok, security, sid as u16, 0, 0)?;
 
                 // Handshake clears socket timeouts; enforce an absolute exchange deadline on BOTH TX and RX
                 // and shut down the stream before joining the peer side if either side fails or times out.
@@ -6066,16 +6267,31 @@ pub(crate) fn run_net_bench_with_timeout(
                         let mut buf = Vec::with_capacity(chunk_bytes);
                         let mut got = 0u64;
                         for expected_id in 0..frames_per_stream {
-                            let hdr = rx_cipher.read_frame_into(&mut rx_stream, &mut buf, 8 * 1024 * 1024)?;
+                            let hdr = rx_cipher.read_frame_into(
+                                &mut rx_stream,
+                                &mut buf,
+                                8 * 1024 * 1024,
+                            )?;
                             rx_stream.get_ref().verify_not_expired()?;
                             arm_quickack(rx_stream.get_ref().get_ref());
-                            validate_probe_resp("benchmark", &hdr, &buf, expected_id as u64, chunk_bytes)?;
+                            validate_probe_resp(
+                                "benchmark",
+                                &hdr,
+                                &buf,
+                                expected_id as u64,
+                                chunk_bytes,
+                            )?;
                             got += buf.len() as u64;
                         }
                         Ok(got)
                     })();
                     if rx_res.is_err() {
-                        let _ = first_err_rx.compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire);
+                        let _ = first_err_rx.compare_exchange(
+                            0,
+                            1,
+                            Ordering::AcqRel,
+                            Ordering::Acquire,
+                        );
                         let _ = rx_shutdown.shutdown(Shutdown::Both);
                     }
                     rx_res
@@ -6108,7 +6324,12 @@ pub(crate) fn run_net_bench_with_timeout(
                 let sent = match tx_res {
                     Ok(s) => s,
                     Err(tx_err) => {
-                        let _ = first_err_side.compare_exchange(0, 2, Ordering::AcqRel, Ordering::Acquire);
+                        let _ = first_err_side.compare_exchange(
+                            0,
+                            2,
+                            Ordering::AcqRel,
+                            Ordering::Acquire,
+                        );
                         let _ = shutdown_handle.shutdown(Shutdown::Both);
                         let rx_join = rx_h.join();
                         if first_err_side.load(Ordering::Acquire) == 1
@@ -6210,7 +6431,10 @@ pub fn hex_encode(bytes: &[u8]) -> String {
 }
 
 pub fn print_job_summary(op: &str, s: &JobSummary) {
-    println!("\n================ crushgrid {} SUMMARY ================", op);
+    println!(
+        "\n================ crushgrid {} SUMMARY ================",
+        op
+    );
     println!(
         "  Wall Time   : {:.3} s | Throughput: {:.2} MiB/s (orig) | Ratio: {:.3}x ({:.2} -> {:.2} MiB)",
         s.elapsed_secs,

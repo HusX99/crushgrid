@@ -69,7 +69,10 @@ impl Drop for SlotGuard {
     }
 }
 
-pub(crate) fn check_worker_hard_mem_budget(budget_bytes: usize, hard_limit_bytes: usize) -> std::result::Result<(), String> {
+pub(crate) fn check_worker_hard_mem_budget(
+    budget_bytes: usize,
+    hard_limit_bytes: usize,
+) -> std::result::Result<(), String> {
     if budget_bytes > hard_limit_bytes {
         Err(format!(
             "job slab budget {} bytes exceeds worker hard memory limit {} bytes",
@@ -100,7 +103,8 @@ pub(crate) fn compute_worker_wire_decompress_phase1_budget_bytes(
     orig_len: usize,
     max_stored_slab_bytes: usize,
 ) -> usize {
-    let wire_expanded_in = compute_wire_decompress_slab_bound(codec, orig_len, max_stored_slab_bytes);
+    let wire_expanded_in =
+        compute_wire_decompress_slab_bound(codec, orig_len, max_stored_slab_bytes);
     payload_len.saturating_add(wire_expanded_in).max(4096)
 }
 
@@ -122,7 +126,11 @@ pub(crate) fn compute_worker_job_budget_bytes(
     codec_work_mem: usize,
     max_stored_slab_bytes: usize,
 ) -> usize {
-    let raw_input_len = if wire_lz4 || wire_zstd1 { orig_len } else { payload_len };
+    let raw_input_len = if wire_lz4 || wire_zstd1 {
+        orig_len
+    } else {
+        payload_len
+    };
     let wire_expanded_in = if wire_lz4 || wire_zstd1 {
         if is_decompress {
             compute_wire_decompress_slab_bound(codec, orig_len, max_stored_slab_bytes)
@@ -182,7 +190,11 @@ pub(crate) fn spawn_test_worker(
     token: String,
     max_threads: usize,
     max_mem_bytes: usize,
-) -> (SocketAddr, Arc<std::sync::atomic::AtomicBool>, thread::JoinHandle<()>) {
+) -> (
+    SocketAddr,
+    Arc<std::sync::atomic::AtomicBool>,
+    thread::JoinHandle<()>,
+) {
     use std::sync::atomic::{AtomicBool, Ordering};
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
@@ -219,14 +231,14 @@ pub(crate) fn spawn_test_worker(
                     let peer_s = peer.to_string();
                     thread::spawn(move || {
                         let _ = handle_connection_with_io_timeout(
-                        stream,
-                        &peer_s,
-                        &cfg_c,
-                        &caps_c,
-                        pool_c,
-                        mem_c,
-                        DEFAULT_WORKER_FRAME_IO_TIMEOUT,
-                    );
+                            stream,
+                            &peer_s,
+                            &cfg_c,
+                            &caps_c,
+                            pool_c,
+                            mem_c,
+                            DEFAULT_WORKER_FRAME_IO_TIMEOUT,
+                        );
                     });
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -473,7 +485,8 @@ pub(crate) fn handle_connection_with_io_timeout(
     let mut tx_cipher = cipher.clone();
     let mut rx_cipher = cipher;
 
-    let (resp_tx, resp_rx) = bounded::<(FrameHeader, Vec<u8>, Option<BudgetGuard>)>(eff_slots * 2 + 8);
+    let (resp_tx, resp_rx) =
+        bounded::<(FrameHeader, Vec<u8>, Option<BudgetGuard>)>(eff_slots * 2 + 8);
     let tx_closed = Arc::new(AtomicBool::new(false));
     let tx_closed_c = tx_closed.clone();
     #[cfg(test)]
@@ -606,25 +619,29 @@ pub(crate) fn handle_connection_with_io_timeout(
                     drain_after_tx = true;
                     break;
                 }
-                let rx_guard = match mem_budget.acquire_until(payload_len.max(1), admit_deadline, || {
-                    tx_closed.load(Ordering::Acquire)
-                        || (rx_reader.buffer().len() < payload_len
-                            && is_peer_disconnected(rx_reader.get_ref()))
-                }) {
-                    BudgetAcquireOutcome::Acquired(g) => Some(g),
-                    BudgetAcquireOutcome::Cancelled | BudgetAcquireOutcome::Aborted => break,
-                    BudgetAcquireOutcome::TimedOut => {
-                        let e: anyhow::Error = std::io::Error::new(
-                            std::io::ErrorKind::TimedOut,
-                            "worker probe memory admission timed out",
-                        )
-                        .into();
-                        eprintln!("[worker] stream {} ({}) probe rx error: {:#}", stream_id, peer, e);
-                        rx_aborted = true;
-                        rx_err = Some(e);
-                        break;
-                    }
-                };
+                let rx_guard =
+                    match mem_budget.acquire_until(payload_len.max(1), admit_deadline, || {
+                        tx_closed.load(Ordering::Acquire)
+                            || (rx_reader.buffer().len() < payload_len
+                                && is_peer_disconnected(rx_reader.get_ref()))
+                    }) {
+                        BudgetAcquireOutcome::Acquired(g) => Some(g),
+                        BudgetAcquireOutcome::Cancelled | BudgetAcquireOutcome::Aborted => break,
+                        BudgetAcquireOutcome::TimedOut => {
+                            let e: anyhow::Error = std::io::Error::new(
+                                std::io::ErrorKind::TimedOut,
+                                "worker probe memory admission timed out",
+                            )
+                            .into();
+                            eprintln!(
+                                "[worker] stream {} ({}) probe rx error: {:#}",
+                                stream_id, peer, e
+                            );
+                            rx_aborted = true;
+                            rx_err = Some(e);
+                            break;
+                        }
+                    };
                 #[cfg(test)]
                 TEST_PROBE_TIMING_HOOK.with(|cell| {
                     if let Some(ref mut hook) = *cell.borrow_mut() {
@@ -645,7 +662,13 @@ pub(crate) fn handle_connection_with_io_timeout(
                         body_deadline,
                         "worker probe body read timed out",
                     );
-                    rx_cipher.read_frame_body_into(&mut d_rx, &hdr_bytes, &hdr, &mut rx_buf, probe_cap)
+                    rx_cipher.read_frame_body_into(
+                        &mut d_rx,
+                        &hdr_bytes,
+                        &hdr,
+                        &mut rx_buf,
+                        probe_cap,
+                    )
                 };
                 if let Err(e) = read_res {
                     drop(std::mem::take(&mut rx_buf));
@@ -653,7 +676,10 @@ pub(crate) fn handle_connection_with_io_timeout(
                     if tx_closed.load(Ordering::Acquire) {
                         break;
                     }
-                    eprintln!("[worker] stream {} ({}) probe rx error: {:#}", stream_id, peer, e);
+                    eprintln!(
+                        "[worker] stream {} ({}) probe rx error: {:#}",
+                        stream_id, peer, e
+                    );
                     rx_aborted = true;
                     rx_err = Some(e);
                     break;
@@ -702,10 +728,7 @@ pub(crate) fn handle_connection_with_io_timeout(
                         FLAG_ADMISSION_ERR,
                         format!(
                             "job orig_len {} / payload {} exceeds hard worker max_frame ({}/{})",
-                            orig_len,
-                            payload_len,
-                            max_orig_for_job,
-                            max_payload_for_job
+                            orig_len, payload_len, max_orig_for_job, max_payload_for_job
                         ),
                         None,
                     );
@@ -714,7 +737,11 @@ pub(crate) fn handle_connection_with_io_timeout(
                 }
                 let wire_lz4 = (hdr.flags & FLAG_WIRE_LZ4) != 0;
                 let wire_zstd1 = (hdr.flags & FLAG_WIRE_ZSTD1) != 0;
-                let raw_input_len = if wire_lz4 || wire_zstd1 { orig_len } else { payload_len };
+                let raw_input_len = if wire_lz4 || wire_zstd1 {
+                    orig_len
+                } else {
+                    payload_len
+                };
                 let mut allow_resp_lz4 = (hdr.flags & FLAG_ALLOW_RESP_LZ4) != 0;
                 let mut allow_resp_zstd1 = (hdr.flags & FLAG_ALLOW_RESP_ZSTD1) != 0;
                 // For decompress jobs (whether raw or wire-wrapped), codec working memory for
@@ -761,22 +788,23 @@ pub(crate) fn handle_connection_with_io_timeout(
                         max_payload_for_job,
                     )
                 };
-                let plain_pre_budget_bytes = if !is_wire_decomp && is_decompress && (allow_resp_lz4 || allow_resp_zstd1) {
-                    compute_worker_job_budget_bytes(
-                        parsed_codec,
-                        is_decompress,
-                        wire_lz4,
-                        wire_zstd1,
-                        false,
-                        false,
-                        payload_len,
-                        orig_len,
-                        pre_codec_work_mem,
-                        max_payload_for_job,
-                    )
-                } else {
-                    pre_budget_bytes
-                };
+                let plain_pre_budget_bytes =
+                    if !is_wire_decomp && is_decompress && (allow_resp_lz4 || allow_resp_zstd1) {
+                        compute_worker_job_budget_bytes(
+                            parsed_codec,
+                            is_decompress,
+                            wire_lz4,
+                            wire_zstd1,
+                            false,
+                            false,
+                            payload_len,
+                            orig_len,
+                            pre_codec_work_mem,
+                            max_payload_for_job,
+                        )
+                    } else {
+                        pre_budget_bytes
+                    };
                 if (allow_resp_lz4 || allow_resp_zstd1)
                     && pre_budget_bytes > mem_budget.max_bytes()
                     && plain_pre_budget_bytes <= mem_budget.max_bytes()
@@ -785,7 +813,9 @@ pub(crate) fn handle_connection_with_io_timeout(
                     allow_resp_zstd1 = false;
                     pre_budget_bytes = plain_pre_budget_bytes;
                 }
-                if let Err(err_msg) = check_worker_hard_mem_budget(pre_budget_bytes, mem_budget.max_bytes()) {
+                if let Err(err_msg) =
+                    check_worker_hard_mem_budget(pre_budget_bytes, mem_budget.max_bytes())
+                {
                     send_worker_job_error(&resp_tx, &hdr, FLAG_ADMISSION_ERR, err_msg, None);
                     drain_after_tx = true;
                     break;
@@ -798,7 +828,9 @@ pub(crate) fn handle_connection_with_io_timeout(
                     && (allow_resp_lz4 || allow_resp_zstd1)
                     && pre_budget_bytes > plain_pre_budget_bytes
                 {
-                    if let Some(g) = mem_budget.try_acquire(pre_budget_bytes.max(payload_len).max(1)) {
+                    if let Some(g) =
+                        mem_budget.try_acquire(pre_budget_bytes.max(payload_len).max(1))
+                    {
                         Some(g)
                     } else {
                         allow_resp_lz4 = false;
@@ -884,104 +916,100 @@ pub(crate) fn handle_connection_with_io_timeout(
                 // inner slab size and reserve the exact additional inner buffer before bounded
                 // expansion so `codec_decode_working_mem` sizes Bzip3/PPMd from the actual inner
                 // slab header without over-rejecting via `compress_bound(orig_len)` up front.
-                let (job_payload, job_wire_zstd1, job_wire_lz4) =
-                    if is_decompress && (wire_zstd1 || wire_lz4) {
-                        let declared_res: std::result::Result<usize, String> = if wire_zstd1 {
-                            match zstd_safe::get_frame_content_size(&payload) {
-                                Ok(Some(n)) => usize::try_from(n).map_err(|_| {
-                                    format!("wire zstd1 content size {} overflows usize", n)
-                                }),
-                                Ok(None) => Err("wire zstd1 frame missing content size".to_string()),
-                                Err(_) => Err("wire zstd1 invalid frame header".to_string()),
+                let (job_payload, job_wire_zstd1, job_wire_lz4) = if is_decompress
+                    && (wire_zstd1 || wire_lz4)
+                {
+                    let declared_res: std::result::Result<usize, String> = if wire_zstd1 {
+                        match zstd_safe::get_frame_content_size(&payload) {
+                            Ok(Some(n)) => usize::try_from(n).map_err(|_| {
+                                format!("wire zstd1 content size {} overflows usize", n)
+                            }),
+                            Ok(None) => Err("wire zstd1 frame missing content size".to_string()),
+                            Err(_) => Err("wire zstd1 invalid frame header".to_string()),
+                        }
+                    } else if payload.len() >= 4 {
+                        Ok(
+                            u32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]])
+                                as usize,
+                        )
+                    } else {
+                        Err("lz4 wire payload shorter than 4-byte size prefix".to_string())
+                    };
+                    let declared = match declared_res {
+                        Ok(d) => d,
+                        Err(msg) => {
+                            drop(payload);
+                            drop(mem_guard);
+                            send_worker_job_error(&resp_tx, &hdr, 0, msg, None);
+                            continue;
+                        }
+                    };
+                    if declared > max_payload_for_job {
+                        drop(payload);
+                        drop(mem_guard);
+                        send_worker_job_error(
+                            &resp_tx,
+                            &hdr,
+                            FLAG_ADMISSION_ERR,
+                            format!(
+                                "wire-wrapped stored slab {} bytes exceeds worker max_frame {}",
+                                declared, max_payload_for_job
+                            ),
+                            None,
+                        );
+                        continue;
+                    }
+                    let needed_phase1 = payload.len().saturating_add(declared).max(4096);
+                    if let Err(err_msg) =
+                        check_worker_hard_mem_budget(needed_phase1, mem_budget.max_bytes())
+                    {
+                        drop(payload);
+                        drop(mem_guard);
+                        send_worker_job_error(&resp_tx, &hdr, FLAG_ADMISSION_ERR, err_msg, None);
+                        continue;
+                    }
+                    let held = mem_guard.as_ref().map(|g| g.bytes()).unwrap_or(0);
+                    if needed_phase1 > held {
+                        let extra = needed_phase1 - held;
+                        match mem_budget.try_acquire(extra) {
+                            Some(extra_g) => {
+                                if let Some(ref mut g) = mem_guard {
+                                    g.merge(extra_g);
+                                } else {
+                                    mem_guard = Some(extra_g);
+                                }
                             }
-                        } else if payload.len() >= 4 {
-                            Ok(u32::from_le_bytes([
-                                payload[0], payload[1], payload[2], payload[3],
-                            ]) as usize)
-                        } else {
-                            Err("lz4 wire payload shorter than 4-byte size prefix".to_string())
-                        };
-                        let declared = match declared_res {
-                            Ok(d) => d,
-                            Err(msg) => {
+                            None => {
                                 drop(payload);
                                 drop(mem_guard);
-                                send_worker_job_error(&resp_tx, &hdr, 0, msg, None);
-                                continue;
-                            }
-                        };
-                        if declared > max_payload_for_job {
-                            drop(payload);
-                            drop(mem_guard);
-                            send_worker_job_error(
-                                &resp_tx,
-                                &hdr,
-                                FLAG_ADMISSION_ERR,
-                                format!(
-                                    "wire-wrapped stored slab {} bytes exceeds worker max_frame {}",
-                                    declared, max_payload_for_job
-                                ),
-                                None,
-                            );
-                            continue;
-                        }
-                        let needed_phase1 = payload.len().saturating_add(declared).max(4096);
-                        if let Err(err_msg) =
-                            check_worker_hard_mem_budget(needed_phase1, mem_budget.max_bytes())
-                        {
-                            drop(payload);
-                            drop(mem_guard);
-                            send_worker_job_error(
-                                &resp_tx,
-                                &hdr,
-                                FLAG_ADMISSION_ERR,
-                                err_msg,
-                                None,
-                            );
-                            continue;
-                        }
-                        let held = mem_guard.as_ref().map(|g| g.bytes()).unwrap_or(0);
-                        if needed_phase1 > held {
-                            let extra = needed_phase1 - held;
-                            match mem_budget.try_acquire(extra) {
-                                Some(extra_g) => {
-                                    if let Some(ref mut g) = mem_guard {
-                                        g.merge(extra_g);
-                                    } else {
-                                        mem_guard = Some(extra_g);
-                                    }
-                                }
-                                None => {
-                                    drop(payload);
-                                    drop(mem_guard);
-                                    send_worker_job_error(
+                                send_worker_job_error(
                                         &resp_tx,
                                         &hdr,
                                         FLAG_RETRY_BUSY,
                                         "worker wire expansion memory budget transiently busy; retry later".to_string(),
                                         None,
                                     );
-                                    continue;
-                                }
-                            }
-                        }
-                        let expanded_res = if wire_zstd1 {
-                            wire_expand_zstd1_upto(&payload, declared)
-                        } else {
-                            wire_expand_lz4_upto(&payload, declared)
-                        };
-                        drop(payload);
-                        match expanded_res {
-                            Ok(inner) => (inner, false, false),
-                            Err(e) => {
-                                drop(mem_guard);
-                                send_worker_job_error(&resp_tx, &hdr, 0, format!("{}", e), None);
                                 continue;
                             }
                         }
+                    }
+                    let expanded_res = if wire_zstd1 {
+                        wire_expand_zstd1_upto(&payload, declared)
                     } else {
-                        (payload, wire_zstd1, wire_lz4)
+                        wire_expand_lz4_upto(&payload, declared)
                     };
+                    drop(payload);
+                    match expanded_res {
+                        Ok(inner) => (inner, false, false),
+                        Err(e) => {
+                            drop(mem_guard);
+                            send_worker_job_error(&resp_tx, &hdr, 0, format!("{}", e), None);
+                            continue;
+                        }
+                    }
+                } else {
+                    (payload, wire_zstd1, wire_lz4)
+                };
                 let codec_work_mem = parsed_codec
                     .map(|cid| {
                         if !is_decompress {
@@ -1027,7 +1055,9 @@ pub(crate) fn handle_connection_with_io_timeout(
                     allow_resp_zstd1 = false;
                     budget_bytes = plain_budget_bytes;
                 }
-                if let Err(err_msg) = check_worker_hard_mem_budget(budget_bytes, mem_budget.max_bytes()) {
+                if let Err(err_msg) =
+                    check_worker_hard_mem_budget(budget_bytes, mem_budget.max_bytes())
+                {
                     drop(job_payload);
                     drop(mem_guard);
                     send_worker_job_error(&resp_tx, &hdr, FLAG_ADMISSION_ERR, err_msg, None);
@@ -1090,11 +1120,13 @@ pub(crate) fn handle_connection_with_io_timeout(
                     let _slot_guard = slot_guard;
 
                     let raw_input_res: Result<Vec<u8>> = if job_wire_zstd1 {
-                        let expanded = wire_expand_zstd1_bounded(&job_payload, orig_len, max_orig_for_job);
+                        let expanded =
+                            wire_expand_zstd1_bounded(&job_payload, orig_len, max_orig_for_job);
                         drop(job_payload);
                         expanded
                     } else if job_wire_lz4 {
-                        let expanded = wire_expand_lz4_bounded(&job_payload, orig_len, max_orig_for_job);
+                        let expanded =
+                            wire_expand_lz4_bounded(&job_payload, orig_len, max_orig_for_job);
                         drop(job_payload);
                         expanded
                     } else {
@@ -1185,7 +1217,11 @@ pub(crate) fn handle_connection_with_io_timeout(
             other => {
                 eprintln!("[worker] unexpected msg {:?} from {}", other, peer);
                 rx_aborted = true;
-                rx_err = Some(anyhow::anyhow!("unexpected message {:?} from {}", other, peer));
+                rx_err = Some(anyhow::anyhow!(
+                    "unexpected message {:?} from {}",
+                    other,
+                    peer
+                ));
                 break;
             }
         }

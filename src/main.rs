@@ -18,9 +18,10 @@ use codec::{CodecId, Preset};
 use container::ContainerFormat;
 use protocol::{DEFAULT_MAX_FRAME_BYTES, SecurityMode, WireCodec};
 use resource::{
-    ClusterFileConfig, NodeSpec, ThreadAlloc, auto_mem_limit_bytes, discover_default_cluster_config,
-    interactive_pick, load_cluster_file, parse_size, probe_local_system, resolve_effective_token,
-    run_doctor, run_init_wizard, validate_token_security,
+    ClusterFileConfig, NodeSpec, ThreadAlloc, auto_mem_limit_bytes,
+    discover_default_cluster_config, interactive_pick, load_cluster_file, parse_size,
+    probe_local_system, resolve_effective_token, run_doctor, run_init_wizard,
+    validate_token_security,
 };
 use scheduler::{
     CompressParams, DecompressParams, PackParams, ScheduleMode, hash_file_blake3, hex_encode,
@@ -73,7 +74,12 @@ struct ClusterCommonArgs {
     nodes: Option<String>,
 
     /// Shared cluster auth token (recommended: set CRUSHGRID_TOKEN env var instead of CLI flag)
-    #[arg(long, env = "CRUSHGRID_TOKEN", default_value = "", hide_env_values = true)]
+    #[arg(
+        long,
+        env = "CRUSHGRID_TOKEN",
+        default_value = "",
+        hide_env_values = true
+    )]
     token: String,
 
     /// Transport security mode: aead (AES-256-GCM, default) or auth-only (for WireGuard/Tailscale)
@@ -194,7 +200,12 @@ enum Commands {
         local: bool,
 
         /// Shared cluster auth token (or env CRUSHGRID_TOKEN)
-        #[arg(long, env = "CRUSHGRID_TOKEN", default_value = "", hide_env_values = true)]
+        #[arg(
+            long,
+            env = "CRUSHGRID_TOKEN",
+            default_value = "",
+            hide_env_values = true
+        )]
         token: String,
 
         /// Transport security mode: aead (default) or auth-only
@@ -370,7 +381,12 @@ enum Commands {
         nodes: Option<String>,
 
         /// Shared cluster auth token (or env CRUSHGRID_TOKEN)
-        #[arg(long, env = "CRUSHGRID_TOKEN", default_value = "", hide_env_values = true)]
+        #[arg(
+            long,
+            env = "CRUSHGRID_TOKEN",
+            default_value = "",
+            hide_env_values = true
+        )]
         token: String,
 
         /// Transport security mode: aead (default) or auth-only
@@ -397,7 +413,13 @@ fn resolve_preset_codec(
     match codec_opt {
         None => {
             let eff_lvl = level_opt
-                .map(|l| if def_auto { l } else { def_codec.clamp_level(l) })
+                .map(|l| {
+                    if def_auto {
+                        l
+                    } else {
+                        def_codec.clamp_level(l)
+                    }
+                })
                 .unwrap_or(def_level);
             let exp_lvl = if def_auto {
                 level_opt
@@ -406,9 +428,13 @@ fn resolve_preset_codec(
             };
             Ok((preset, def_codec, eff_lvl, exp_lvl, def_auto))
         }
-        Some(c) if c.eq_ignore_ascii_case("auto") => {
-            Ok((preset, def_codec, level_opt.unwrap_or(def_level), level_opt, true))
-        }
+        Some(c) if c.eq_ignore_ascii_case("auto") => Ok((
+            preset,
+            def_codec,
+            level_opt.unwrap_or(def_level),
+            level_opt,
+            true,
+        )),
         Some(c) => {
             let cid = CodecId::from_name(c)?;
             let lvl = cid.clamp_level(level_opt.unwrap_or_else(|| cid.default_level()));
@@ -445,15 +471,12 @@ fn resolve_implicit_decompress_output(input: &Path, output: Option<PathBuf>) -> 
 }
 
 fn default_extract_output(input: &Path, is_dir: bool) -> Result<PathBuf> {
-    let stem = input
-        .file_stem()
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| {
-            anyhow::anyhow!(
-                "cannot derive implicit output path from '{}'; pass -o explicitly",
-                input.display()
-            )
-        })?;
+    let stem = input.file_stem().filter(|s| !s.is_empty()).ok_or_else(|| {
+        anyhow::anyhow!(
+            "cannot derive implicit output path from '{}'; pass -o explicitly",
+            input.display()
+        )
+    })?;
     let stem_comps: Vec<std::path::Component<'_>> = Path::new(stem).components().collect();
     if stem == "."
         || stem == ".."
@@ -586,7 +609,10 @@ fn resolve_cluster(
     })
 }
 
-fn resolve_cluster_common(ca: &ClusterCommonArgs, default_streams: usize) -> Result<ResolvedCluster> {
+fn resolve_cluster_common(
+    ca: &ClusterCommonArgs,
+    default_streams: usize,
+) -> Result<ResolvedCluster> {
     resolve_cluster(
         ca.cluster.as_ref(),
         ca.local,
@@ -625,14 +651,20 @@ fn resolve_cluster_for_schedule(
 fn require_token_if_remote(rc: &ResolvedCluster) -> Result<()> {
     if rc.specs.iter().any(|s| !s.is_local) {
         if rc.token.is_empty() {
-            bail!("remote nodes configured: set CRUSHGRID_TOKEN, pass --token, or define token= in --cluster");
+            bail!(
+                "remote nodes configured: set CRUSHGRID_TOKEN, pass --token, or define token= in --cluster"
+            );
         }
         validate_token_security(&rc.token)?;
     }
     Ok(())
 }
 
-fn collect_node_specs(node_args: &[String], nodes_csv: Option<&str>, default_streams: usize) -> Result<Vec<NodeSpec>> {
+fn collect_node_specs(
+    node_args: &[String],
+    nodes_csv: Option<&str>,
+    default_streams: usize,
+) -> Result<Vec<NodeSpec>> {
     let mut specs = Vec::new();
     for s in node_args {
         let mut ns = NodeSpec::parse(s)?;
@@ -661,7 +693,10 @@ fn collect_node_specs(node_args: &[String], nodes_csv: Option<&str>, default_str
 }
 
 fn print_probe_table(probed: &[resource::ProbedNode]) {
-    println!("\n=== crushgrid Cluster Probe ({} node(s)) ===", probed.len());
+    println!(
+        "\n=== crushgrid Cluster Probe ({} node(s)) ===",
+        probed.len()
+    );
     println!(
         "{:<24} {:<10} {:<14} {:<32} {:<10} {:<12} {:<14}",
         "TARGET", "STATUS", "OS/ARCH", "CPU", "THREADS", "MEM (MAX)", "LINK"
@@ -705,7 +740,10 @@ fn dispatch(cli: Cli) -> Result<()> {
             let parsed = Cli::try_parse_from(argv)?;
             if cfg!(windows) {
                 let ps7_cmd = nl::format_resolved_command_powershell(&resolved_args);
-                println!("[crushgrid] Resolved (PowerShell 7.3+): crushgrid {}", ps7_cmd);
+                println!(
+                    "[crushgrid] Resolved (PowerShell 7.3+): crushgrid {}",
+                    ps7_cmd
+                );
                 let ps51_cmd = nl::format_resolved_command_powershell_ps51(&resolved_args);
                 if ps51_cmd != ps7_cmd {
                     println!(
@@ -756,7 +794,9 @@ fn dispatch(cli: Cli) -> Result<()> {
             })?;
             validate_token_security(&token)?;
             let info = probe_local_system();
-            let eff_threads = max_threads.unwrap_or(info.total_threads).clamp(1, info.total_threads);
+            let eff_threads = max_threads
+                .unwrap_or(info.total_threads)
+                .clamp(1, info.total_threads);
             let max_mem_bytes = parse_size(&max_mem)?;
             run_worker(WorkerConfig {
                 bind_addr: bind,
@@ -926,7 +966,9 @@ fn dispatch(cli: Cli) -> Result<()> {
                 }
                 "zst" | "zstd" => {
                     if auto_codec || codec_id != CodecId::Zstd {
-                        bail!("--format zst requires --codec zstd (use --format sqz for multi-codec/bzip3/ppmd/lzma2)");
+                        bail!(
+                            "--format zst requires --codec zstd (use --format sqz for multi-codec/bzip3/ppmd/lzma2)"
+                        );
                     }
                     ContainerFormat::ZstdSeekable
                 }
@@ -1070,7 +1112,11 @@ fn dispatch(cli: Cli) -> Result<()> {
             } else {
                 ContainerFormat::Sqz
             };
-            let ext = if fmt == ContainerFormat::ZstdSeekable { "zst" } else { "sqz" };
+            let ext = if fmt == ContainerFormat::ZstdSeekable {
+                "zst"
+            } else {
+                "sqz"
+            };
             let (scratch_dir, scratch_cleanup) =
                 resource::create_pinned_bench_scratch_dir(&dir, &input)?;
             let scratch_id = scratch_cleanup.pinned_dir_id();
@@ -1111,7 +1157,10 @@ fn dispatch(cli: Cli) -> Result<()> {
                 scratch_id,
             )?;
 
-            println!(">>> [2/4] CLUSTER Compress ({}, sec={:?}, wire={:?}) ...", label, rc.security, rc.wire_codec);
+            println!(
+                ">>> [2/4] CLUSTER Compress ({}, sec={:?}, wire={:?}) ...",
+                label, rc.security, rc.wire_codec
+            );
             let cluster_c = run_compress_in_pinned_dir(
                 CompressParams {
                     input_path: &input,
@@ -1160,10 +1209,16 @@ fn dispatch(cli: Cli) -> Result<()> {
             scratch_cleanup.verify_dir_path_matches(&scratch_dir)?;
             let local_d_hash = hex_encode(&hash_file_blake3(&restored)?);
             if local_d_hash != orig_hash {
-                bail!("LOCAL DECOMPRESS VERIFICATION FAILED! orig={} restored={}", orig_hash, local_d_hash);
+                bail!(
+                    "LOCAL DECOMPRESS VERIFICATION FAILED! orig={} restored={}",
+                    orig_hash,
+                    local_d_hash
+                );
             }
 
-            println!(">>> [4/4] CLUSTER Decompress (Auto Cost-Aware) + Byte-for-Byte BLAKE3 Verify ...");
+            println!(
+                ">>> [4/4] CLUSTER Decompress (Auto Cost-Aware) + Byte-for-Byte BLAKE3 Verify ..."
+            );
             let cluster_d = run_decompress_in_pinned_dir(
                 DecompressParams {
                     input_path: &cluster_arc,
@@ -1185,7 +1240,11 @@ fn dispatch(cli: Cli) -> Result<()> {
             scratch_cleanup.verify_dir_path_matches(&scratch_dir)?;
             let restored_hash = hex_encode(&hash_file_blake3(&restored)?);
             if restored_hash != orig_hash {
-                bail!("VERIFICATION FAILED! orig={} restored={}", orig_hash, restored_hash);
+                bail!(
+                    "VERIFICATION FAILED! orig={} restored={}",
+                    orig_hash,
+                    restored_hash
+                );
             }
             run_decompress_in_pinned_dir(
                 DecompressParams {
@@ -1269,7 +1328,9 @@ fn dispatch(cli: Cli) -> Result<()> {
             )?;
             require_token_if_remote(&rc)?;
             if rc.specs.iter().all(|s| s.is_local) {
-                bail!("net-bench requires at least one remote node via --nodes, --node, or --cluster");
+                bail!(
+                    "net-bench requires at least one remote node via --nodes, --node, or --cluster"
+                );
             }
             if let Some(cli_streams) = streams {
                 let clamped = cli_streams.clamp(1, 8);

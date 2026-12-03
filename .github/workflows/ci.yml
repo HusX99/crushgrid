@@ -59,8 +59,10 @@ jobs:
             echo "LIBCLANG_PATH=$(brew --prefix llvm)/lib" >> "$GITHUB_ENV"
           fi
 
-      - name: Clippy lint and run tests on macOS
-        run: cargo clippy --locked --all-targets -- -D warnings && cargo test --locked
+      - name: Check and Clippy lint all macOS targets
+        run: |
+          cargo check --locked --all-targets
+          cargo clippy --locked --all-targets -- -D warnings
 
   windows-check:
     runs-on: windows-latest

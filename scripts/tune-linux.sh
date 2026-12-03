@@ -177,7 +177,7 @@ ensure_state_dir() {
       echo "Error: refusing to create state directory under symlink parent '$parent_dir'" >&2
       exit 1
     fi
-    ( umask 077 && mkdir -p -m 700 "$STATE_DIR" )
+    ( umask 077 && mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR" )
     verify_safe_state_dir
   fi
 }
@@ -203,7 +203,7 @@ normalize_iface_identity() {
     raw="perm=${raw#addr=}"
   fi
   case "$raw" in
-    "perm=;"*|"perm=;dev="*|"perm=;usb="*|"")
+    "perm=;"*|"")
       return 1
       ;;
     perm=?*";usb="?*|perm=?*";dev="*)
@@ -950,6 +950,7 @@ is_script_owned_iface_nm_dropin() {
 }
 
 if [[ "${CRUSHGRID_TUNE_LIB_ONLY:-0}" == "1" ]]; then
+  # shellcheck disable=SC2317
   return 0 2>/dev/null || exit 0
 fi
 

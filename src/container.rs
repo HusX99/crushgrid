@@ -79,7 +79,9 @@ pub const MAX_ZST_SEEKABLE_STORED_BYTES: usize = 136 * 1024 * 1024; // Bound abo
 pub(crate) fn slab_size_caps(format: ContainerFormat) -> (usize, usize) {
     match format {
         ContainerFormat::Sqz => (MAX_DECODE_MEM_BYTES, MAX_STORED_SLAB_BYTES),
-        ContainerFormat::ZstdSeekable => (MAX_ZST_SEEKABLE_DECODE_BYTES, MAX_ZST_SEEKABLE_STORED_BYTES),
+        ContainerFormat::ZstdSeekable => {
+            (MAX_ZST_SEEKABLE_DECODE_BYTES, MAX_ZST_SEEKABLE_STORED_BYTES)
+        }
     }
 }
 
@@ -309,7 +311,13 @@ pub(crate) fn decode_file_manifest_with_retained(
     let count = count_u64 as usize;
     let encoded_path_bytes = cur.len().saturating_sub(count.saturating_mul(29));
     // Bound aggregate memory (retained index + stored + decoded + Vec<PackedFileEntry> + path storage) BEFORE reserving `out`.
-    check_manifest_memory_budget_with_retained(retained_bytes, blob.len(), raw.len(), count, encoded_path_bytes)?;
+    check_manifest_memory_budget_with_retained(
+        retained_bytes,
+        blob.len(),
+        raw.len(),
+        count,
+        encoded_path_bytes,
+    )?;
     let mut out = Vec::with_capacity(count);
     let mut extra_utf8_bytes: usize = 0;
     for _ in 0..count {
@@ -437,7 +445,12 @@ pub(crate) fn finalize_sqz_with_caps(
     max_seek_table_mem_bytes: usize,
     max_manifest_mem_bytes: usize,
 ) -> Result<()> {
-    let _ = check_seek_table_budget_cap(entries.len(), SQZ_ENTRY_LEN, ".sqz", max_seek_table_mem_bytes)?;
+    let _ = check_seek_table_budget_cap(
+        entries.len(),
+        SQZ_ENTRY_LEN,
+        ".sqz",
+        max_seek_table_mem_bytes,
+    )?;
     let retained_index_bytes = entries
         .len()
         .checked_mul(std::mem::size_of::<ChunkIndexEntry>())
@@ -492,10 +505,13 @@ pub(crate) fn finalize_sqz_with_caps(
 }
 
 /// Append official Zstd Seekable Format skippable frame at EOF (`0x184D2A5E` + `0x8F92EAB1`).
-pub fn write_zstd_seekable_footer<W: Write>(writer: &mut W, entries: &[ChunkIndexEntry]) -> Result<()> {
+pub fn write_zstd_seekable_footer<W: Write>(
+    writer: &mut W,
+    entries: &[ChunkIndexEntry],
+) -> Result<()> {
     let _ = check_seek_table_budget(entries.len(), 8, ".zst")?;
-    let num_frames = u32::try_from(entries.len())
-        .context("too many frames for zstd seekable footer")?;
+    let num_frames =
+        u32::try_from(entries.len()).context("too many frames for zstd seekable footer")?;
     let payload_size = num_frames
         .checked_mul(8)
         .and_then(|v| v.checked_add(9))
@@ -596,7 +612,10 @@ fn check_seek_table_budget_cap_with_extra(
 }
 
 /// Validate planned chunk count against format seek-table memory and index limits before opening output.
-pub(crate) fn validate_compress_chunk_budget(format: ContainerFormat, total_chunks: u64) -> Result<()> {
+pub(crate) fn validate_compress_chunk_budget(
+    format: ContainerFormat,
+    total_chunks: u64,
+) -> Result<()> {
     let n = usize::try_from(total_chunks).context("archive chunk count exceeds address space")?;
     match format {
         ContainerFormat::Sqz => {
@@ -623,7 +642,12 @@ fn validate_slab_ranges(
     label: &str,
 ) -> Result<()> {
     if data_end < data_start {
-        bail!("corrupted {} data section bounds ({}..{})", label, data_start, data_end);
+        bail!(
+            "corrupted {} data section bounds ({}..{})",
+            label,
+            data_start,
+            data_end
+        );
     }
     let fmt = if label == ".zst" {
         ContainerFormat::ZstdSeekable
@@ -796,7 +820,10 @@ fn read_validated_seek_table(
         .checked_add(table_bytes_u64)
         .with_context(|| format!("overflow computing {} seek table end", label))?;
     if table_end > file_len.saturating_sub(HSQ_TRAILER_LEN as u64) {
-        bail!("corrupted {} seek table bounds (exceeds file length)", label);
+        bail!(
+            "corrupted {} seek table bounds (exceeds file length)",
+            label
+        );
     }
     file.seek(SeekFrom::Start(table_offset))?;
     let mut raw = vec![0u8; table_bytes];
@@ -832,7 +859,11 @@ fn read_sqz_v2_manifest(file: &mut File, file_len: u64) -> Result<ArchiveManifes
     let table_offset = u64::from_le_bytes(trailer[0..8].try_into().unwrap());
     let num_chunks = u64::from_le_bytes(trailer[8..16].try_into().unwrap());
     if num_chunks != hdr_chunks {
-        bail!("corrupted .sqz chunk count mismatch ({} vs {})", hdr_chunks, num_chunks);
+        bail!(
+            "corrupted .sqz chunk count mismatch ({} vs {})",
+            hdr_chunks,
+            num_chunks
+        );
     }
 
     let (num_chunks_usize, raw) = read_validated_seek_table(
@@ -886,16 +917,33 @@ fn read_sqz_v2_manifest(file: &mut File, file_len: u64) -> Result<ArchiveManifes
             || m_end > table_offset
             || manifest_len > MAX_MANIFEST_STORED_BYTES.min(MAX_MANIFEST_AGGREGATE_MEM_BYTES) as u64
         {
-            bail!("corrupted .sqz manifest bounds (offset={}, len={}, file={})", manifest_offset, manifest_len, file_len);
+            bail!(
+                "corrupted .sqz manifest bounds (offset={}, len={}, file={})",
+                manifest_offset,
+                manifest_len,
+                file_len
+            );
         }
         let manifest_len_usize =
             usize::try_from(manifest_len).context("manifest length exceeds address space")?;
-        check_manifest_memory_budget_with_retained(retained_index_bytes, manifest_len_usize, 0, 0, 0)?;
+        check_manifest_memory_budget_with_retained(
+            retained_index_bytes,
+            manifest_len_usize,
+            0,
+            0,
+            0,
+        )?;
         manifest_offset
     } else {
         table_offset
     };
-    validate_slab_ranges(&entries, SQZ_HEADER_LEN as u64, data_end, total_orig_size, ".sqz")?;
+    validate_slab_ranges(
+        &entries,
+        SQZ_HEADER_LEN as u64,
+        data_end,
+        total_orig_size,
+        ".sqz",
+    )?;
 
     let files = if manifest_len > 0 {
         file.seek(SeekFrom::Start(manifest_offset))?;
@@ -967,7 +1015,13 @@ fn read_hsq_v1_manifest(file: &mut File, file_len: u64) -> Result<ArchiveManifes
         });
     }
     drop(raw);
-    validate_slab_ranges(&entries, HSQ_HEADER_LEN as u64, table_offset, total_orig_size, ".hsq")?;
+    validate_slab_ranges(
+        &entries,
+        HSQ_HEADER_LEN as u64,
+        table_offset,
+        total_orig_size,
+        ".hsq",
+    )?;
 
     Ok(ArchiveManifest {
         format: ContainerFormat::Sqz,
@@ -1006,7 +1060,11 @@ fn read_zstd_seekable_manifest(file: &mut File, file_len: u64) -> Result<Archive
     let table_bytes = check_seek_table_budget_cap_with_extra(
         num_frames,
         entry_size,
-        if has_checksum { std::mem::size_of::<u32>() } else { 0 },
+        if has_checksum {
+            std::mem::size_of::<u32>()
+        } else {
+            0
+        },
         ".zst",
         MAX_SEEK_TABLE_MEM_BYTES,
     )?;

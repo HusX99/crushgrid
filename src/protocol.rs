@@ -44,7 +44,10 @@ impl WireCodec {
             "zstd1" | "zstd" => Ok(Self::Zstd1),
             "lz4" => Ok(Self::Lz4),
             "none" | "off" => Ok(Self::None),
-            _ => bail!("invalid --wire-codec '{}': use auto, zstd1, lz4, or none", s),
+            _ => bail!(
+                "invalid --wire-codec '{}': use auto, zstd1, lz4, or none",
+                s
+            ),
         }
     }
 
@@ -282,7 +285,10 @@ impl StreamCipher {
             header.flags |= FLAG_AEAD;
             let hdr_bytes = header.encode();
             let nonce_bytes = Self::make_nonce(self.tx_dir, self.stream_id, self.tx_seq);
-            self.tx_seq = self.tx_seq.checked_add(1).context("AEAD tx nonce exhausted")?;
+            self.tx_seq = self
+                .tx_seq
+                .checked_add(1)
+                .context("AEAD tx nonce exhausted")?;
             let nonce = Nonce::from_slice(&nonce_bytes);
             let tag = cipher
                 .encrypt_in_place_detached(nonce, &hdr_bytes, payload)
@@ -323,7 +329,10 @@ impl StreamCipher {
             header.flags |= FLAG_AEAD;
             let hdr_bytes = header.encode();
             let nonce_bytes = Self::make_nonce(self.tx_dir, self.stream_id, self.tx_seq);
-            self.tx_seq = self.tx_seq.checked_add(1).context("AEAD tx nonce exhausted")?;
+            self.tx_seq = self
+                .tx_seq
+                .checked_add(1)
+                .context("AEAD tx nonce exhausted")?;
             let nonce = Nonce::from_slice(&nonce_bytes);
 
             let total = HEADER_LEN + payload.len() + AEAD_TAG_LEN;
@@ -348,7 +357,10 @@ impl StreamCipher {
 
     /// Read and decode only the 32-byte frame header so callers can inspect `payload_len`/`orig_len`
     /// and enforce memory budgets BEFORE allocating/resizing the payload buffer.
-    pub fn read_frame_header<R: Read>(&self, reader: &mut R) -> Result<([u8; HEADER_LEN], FrameHeader)> {
+    pub fn read_frame_header<R: Read>(
+        &self,
+        reader: &mut R,
+    ) -> Result<([u8; HEADER_LEN], FrameHeader)> {
         let mut hdr_bytes = [0u8; HEADER_LEN];
         reader.read_exact(&mut hdr_bytes)?;
         let header = FrameHeader::decode(&hdr_bytes)?;
@@ -407,12 +419,17 @@ impl StreamCipher {
             reader.read_exact(&mut tag_bytes)?;
             reader.verify_io_deadline()?;
             let nonce_bytes = Self::make_nonce(self.rx_dir, self.stream_id, self.rx_seq);
-            self.rx_seq = self.rx_seq.checked_add(1).context("AEAD rx nonce exhausted")?;
+            self.rx_seq = self
+                .rx_seq
+                .checked_add(1)
+                .context("AEAD rx nonce exhausted")?;
             let nonce = Nonce::from_slice(&nonce_bytes);
             let tag = Tag::from_slice(&tag_bytes);
             cipher
                 .decrypt_in_place_detached(nonce, hdr_bytes, buf, tag)
-                .map_err(|_| anyhow::anyhow!("AEAD authentication/decryption failed (tampered or wrong key)"))?;
+                .map_err(|_| {
+                    anyhow::anyhow!("AEAD authentication/decryption failed (tampered or wrong key)")
+                })?;
         } else if (header.flags & FLAG_AEAD) != 0 {
             bail!("unexpected AEAD flag on auth-only session");
         } else {
@@ -490,7 +507,14 @@ fn psk_key(token: &str) -> [u8; 32] {
     blake3::derive_key("hpc-squizze-v1-psk", token.as_bytes())
 }
 
-fn compute_mac(psk: &[u8; 32], label: &[u8], client_nonce: &[u8; 32], server_nonce: &[u8; 32], mode: u8, stream_id: u16) -> [u8; 32] {
+fn compute_mac(
+    psk: &[u8; 32],
+    label: &[u8],
+    client_nonce: &[u8; 32],
+    server_nonce: &[u8; 32],
+    mode: u8,
+    stream_id: u16,
+) -> [u8; 32] {
     let mut hasher = blake3::Hasher::new_keyed(psk);
     hasher.update(label);
     hasher.update(client_nonce);
@@ -500,7 +524,12 @@ fn compute_mac(psk: &[u8; 32], label: &[u8], client_nonce: &[u8; 32], server_non
     *hasher.finalize().as_bytes()
 }
 
-fn derive_session_key(psk: &[u8; 32], client_nonce: &[u8; 32], server_nonce: &[u8; 32], stream_id: u16) -> [u8; 32] {
+fn derive_session_key(
+    psk: &[u8; 32],
+    client_nonce: &[u8; 32],
+    server_nonce: &[u8; 32],
+    stream_id: u16,
+) -> [u8; 32] {
     let mut material = Vec::with_capacity(98);
     material.extend_from_slice(psk);
     material.extend_from_slice(client_nonce);
@@ -628,7 +657,9 @@ impl<'a> DeadlineTcp<'a> {
     }
 
     fn check_and_arm_read(&self) -> std::io::Result<()> {
-        let rem = self.deadline.saturating_duration_since(std::time::Instant::now());
+        let rem = self
+            .deadline
+            .saturating_duration_since(std::time::Instant::now());
         if rem.is_zero() {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
@@ -640,7 +671,9 @@ impl<'a> DeadlineTcp<'a> {
     }
 
     fn check_and_arm_write(&self) -> std::io::Result<()> {
-        let rem = self.deadline.saturating_duration_since(std::time::Instant::now());
+        let rem = self
+            .deadline
+            .saturating_duration_since(std::time::Instant::now());
         if rem.is_zero() {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
@@ -762,7 +795,9 @@ impl OwnedDeadlineTcp {
     }
 
     fn check_and_arm_read(&self) -> std::io::Result<()> {
-        let rem = self.deadline.saturating_duration_since(std::time::Instant::now());
+        let rem = self
+            .deadline
+            .saturating_duration_since(std::time::Instant::now());
         if rem.is_zero() {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
@@ -996,20 +1031,37 @@ pub fn client_handshake(
         .read_frame_into(&mut d_stream, &mut buf, 64 * 1024)
         .context("failed reading worker HelloServer")?;
     if hdr.msg_type == MsgType::Error {
-        bail!("worker rejected connection: {}", String::from_utf8_lossy(&buf));
+        bail!(
+            "worker rejected connection: {}",
+            String::from_utf8_lossy(&buf)
+        );
     }
     if hdr.msg_type != MsgType::HelloServer || buf.len() != 64 {
         bail!("unexpected HelloServer frame");
     }
     let server_nonce: [u8; 32] = buf[0..32].try_into().unwrap();
     let server_mac: [u8; 32] = buf[32..64].try_into().unwrap();
-    let expected_server_mac = compute_mac(&psk, b"server-auth", &client_nonce, &server_nonce, mode.as_u8(), stream_id);
+    let expected_server_mac = compute_mac(
+        &psk,
+        b"server-auth",
+        &client_nonce,
+        &server_nonce,
+        mode.as_u8(),
+        stream_id,
+    );
     if !ct_eq_32(&server_mac, &expected_server_mac) {
         bail!("worker authentication failed (mismatched --token or MITM)");
     }
 
     // 3. Send AuthClient: [client_mac:32]
-    let client_mac = compute_mac(&psk, b"client-auth", &client_nonce, &server_nonce, mode.as_u8(), stream_id);
+    let client_mac = compute_mac(
+        &psk,
+        b"client-auth",
+        &client_nonce,
+        &server_nonce,
+        mode.as_u8(),
+        stream_id,
+    );
     plain.write_frame_slice(
         &mut d_stream,
         FrameHeader {
@@ -1095,7 +1147,14 @@ pub fn server_handshake(
     // 2. Send HelloServer: [server_nonce:32][server_mac:32] (no pre-auth host info disclosure)
     let mut server_nonce = [0u8; 32];
     rand::rngs::OsRng.fill_bytes(&mut server_nonce);
-    let server_mac = compute_mac(&psk, b"server-auth", &client_nonce, &server_nonce, mode.as_u8(), stream_id);
+    let server_mac = compute_mac(
+        &psk,
+        b"server-auth",
+        &client_nonce,
+        &server_nonce,
+        mode.as_u8(),
+        stream_id,
+    );
 
     let mut resp = Vec::with_capacity(64);
     resp.extend_from_slice(&server_nonce);
@@ -1121,7 +1180,14 @@ pub fn server_handshake(
         bail!("invalid AuthClient frame");
     }
     let client_mac: [u8; 32] = buf[0..32].try_into().unwrap();
-    let expected_client_mac = compute_mac(&psk, b"client-auth", &client_nonce, &server_nonce, mode.as_u8(), stream_id);
+    let expected_client_mac = compute_mac(
+        &psk,
+        b"client-auth",
+        &client_nonce,
+        &server_nonce,
+        mode.as_u8(),
+        stream_id,
+    );
     if !ct_eq_32(&client_mac, &expected_client_mac) {
         let _ = plain.write_frame_slice(
             &mut d_stream,

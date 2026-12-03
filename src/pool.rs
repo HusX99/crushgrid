@@ -68,7 +68,11 @@ impl ByteBudget {
     }
 
     #[cfg(test)]
-    pub(crate) fn wait_until_waiting(&self, min_waiters: usize, timeout: std::time::Duration) -> bool {
+    pub(crate) fn wait_until_waiting(
+        &self,
+        min_waiters: usize,
+        timeout: std::time::Duration,
+    ) -> bool {
         let mut st = self.inner.state.lock().unwrap();
         let deadline = std::time::Instant::now() + timeout;
         while st.2 < min_waiters {
@@ -147,7 +151,11 @@ impl ByteBudget {
             st.2 += 1;
             #[cfg(test)]
             self.inner.waiter_cvar.notify_all();
-            let (next, _) = self.inner.cvar.wait_timeout(st, rem.min(POLL_SLICE)).unwrap();
+            let (next, _) = self
+                .inner
+                .cvar
+                .wait_timeout(st, rem.min(POLL_SLICE))
+                .unwrap();
             st = next;
             st.2 = st.2.saturating_sub(1);
             drop(st);

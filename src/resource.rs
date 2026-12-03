@@ -40,13 +40,23 @@ pub(crate) fn discover_cluster_config_candidates(
             candidates.push(xdg_dir.join("crushgrid").join("cluster.conf"));
         }
         if let Some(home_dir) = home.and_then(parse_abs_env_path) {
-            candidates.push(home_dir.join(".config").join("crushgrid").join("cluster.conf"));
+            candidates.push(
+                home_dir
+                    .join(".config")
+                    .join("crushgrid")
+                    .join("cluster.conf"),
+            );
         }
         if include_etc {
             candidates.push(PathBuf::from("/etc/crushgrid/cluster.conf"));
         }
         if let Some(home_dir) = home.and_then(parse_abs_env_path) {
-            candidates.push(home_dir.join(".config").join("squiz-archive").join("cluster.conf"));
+            candidates.push(
+                home_dir
+                    .join(".config")
+                    .join("squiz-archive")
+                    .join("cluster.conf"),
+            );
         }
     }
     candidates
@@ -152,7 +162,9 @@ pub(crate) fn parse_whoami_user_sid(csv_line: &str) -> Result<String> {
     let sid = raw_sid.trim().trim_matches('"').trim();
     if !sid.starts_with("S-1-")
         || sid.len() > 128
-        || !sid.chars().all(|c| c.is_ascii_digit() || c == 'S' || c == '-')
+        || !sid
+            .chars()
+            .all(|c| c.is_ascii_digit() || c == 'S' || c == '-')
     {
         bail!("invalid Windows user SID '{}'", sid);
     }
@@ -255,7 +267,9 @@ pub(crate) fn win_final_path_by_handle(file: &fs::File) -> Result<PathBuf> {
         }
         let len_usize = len as usize;
         if len_usize < buf.len() {
-            return Ok(PathBuf::from(std::ffi::OsString::from_wide(&buf[..len_usize])));
+            return Ok(PathBuf::from(std::ffi::OsString::from_wide(
+                &buf[..len_usize],
+            )));
         }
         if len_usize > 65536 {
             bail!("staged Windows path exceeds safe length limit");
@@ -521,7 +535,11 @@ fn create_win_private_new_file(path: &Path, user_sid: &str) -> io::Result<fs::Fi
 }
 
 #[cfg(windows)]
-pub(crate) fn verify_win_handle_private_dacl(file: &fs::File, user_sid: &str, label: &str) -> Result<()> {
+pub(crate) fn verify_win_handle_private_dacl(
+    file: &fs::File,
+    user_sid: &str,
+    label: &str,
+) -> Result<()> {
     use std::os::windows::ffi::OsStringExt;
     use std::os::windows::io::AsRawHandle;
     #[repr(C)]
@@ -570,10 +588,7 @@ pub(crate) fn verify_win_handle_private_dacl(file: &fs::File, user_sid: &str, la
             dw_ace_index: u32,
             p_ace: *mut *mut std::ffi::c_void,
         ) -> i32;
-        fn ConvertSidToStringSidW(
-            sid: *mut std::ffi::c_void,
-            string_sid: *mut *mut u16,
-        ) -> i32;
+        fn ConvertSidToStringSidW(sid: *mut std::ffi::c_void, string_sid: *mut *mut u16) -> i32;
     }
     const SE_FILE_OBJECT: u32 = 1;
     const OWNER_SECURITY_INFORMATION: u32 = 0x0000_0001;
@@ -586,19 +601,26 @@ pub(crate) fn verify_win_handle_private_dacl(file: &fs::File, user_sid: &str, la
     let sid_ptr_to_string = |sid_ptr: *mut std::ffi::c_void, what: &str| -> Result<String> {
         let mut sid_w_ptr: *mut u16 = std::ptr::null_mut();
         if unsafe { ConvertSidToStringSidW(sid_ptr, &mut sid_w_ptr) } == 0 || sid_w_ptr.is_null() {
-            return Err(io::Error::last_os_error())
-                .with_context(|| format!("ConvertSidToStringSidW failed for {} on {}", what, label));
+            return Err(io::Error::last_os_error()).with_context(|| {
+                format!("ConvertSidToStringSidW failed for {} on {}", what, label)
+            });
         }
         let _sid_guard = WinLocalMemGuard(sid_w_ptr as *mut std::ffi::c_void);
         let mut len = 0usize;
         while unsafe { *sid_w_ptr.add(len) } != 0 {
             len += 1;
             if len > 256 {
-                bail!("invalid SID string length while verifying {} on {}", what, label);
+                bail!(
+                    "invalid SID string length while verifying {} on {}",
+                    what,
+                    label
+                );
             }
         }
         let slice = unsafe { std::slice::from_raw_parts(sid_w_ptr, len) };
-        Ok(std::ffi::OsString::from_wide(slice).to_string_lossy().into_owned())
+        Ok(std::ffi::OsString::from_wide(slice)
+            .to_string_lossy()
+            .into_owned())
     };
 
     let mut owner_sid_ptr: *mut std::ffi::c_void = std::ptr::null_mut();
@@ -617,11 +639,18 @@ pub(crate) fn verify_win_handle_private_dacl(file: &fs::File, user_sid: &str, la
         )
     };
     if status != 0 || sd.is_null() {
-        bail!("GetSecurityInfo failed verifying owner/DACL on {} (win32 error {})", label, status);
+        bail!(
+            "GetSecurityInfo failed verifying owner/DACL on {} (win32 error {})",
+            label,
+            status
+        );
     }
     let _sd_guard = WinLocalMemGuard(sd);
     if owner_sid_ptr.is_null() {
-        bail!("refusing to use {}: missing owner SID on pinned handle", label);
+        bail!(
+            "refusing to use {}: missing owner SID on pinned handle",
+            label
+        );
     }
     let owner_sid = sid_ptr_to_string(owner_sid_ptr, "owner")?;
     if !owner_sid.eq_ignore_ascii_case(user_sid) {
@@ -690,7 +719,9 @@ pub(crate) fn verify_win_handle_private_dacl(file: &fs::File, user_sid: &str, la
         let ace_sid = sid_ptr_to_string(sid_ptr, "DACL ACE")?;
         if ace_sid.eq_ignore_ascii_case(user_sid) {
             saw_user_ace = true;
-        } else if !ace_sid.eq_ignore_ascii_case("S-1-5-18") && !ace_sid.eq_ignore_ascii_case("S-1-5-32-544") {
+        } else if !ace_sid.eq_ignore_ascii_case("S-1-5-18")
+            && !ace_sid.eq_ignore_ascii_case("S-1-5-32-544")
+        {
             bail!(
                 "refusing to use {}: DACL admits unexpected principal '{}'",
                 label,
@@ -699,12 +730,20 @@ pub(crate) fn verify_win_handle_private_dacl(file: &fs::File, user_sid: &str, la
         }
     }
     if !saw_user_ace {
-        bail!("refusing to use {}: DACL does not grant current user '{}'", label, user_sid);
+        bail!(
+            "refusing to use {}: DACL does not grant current user '{}'",
+            label,
+            user_sid
+        );
     }
     Ok(())
 }
 
-pub(crate) fn write_private_file_atomic(out_path: &Path, contents: &[u8], force: bool) -> Result<()> {
+pub(crate) fn write_private_file_atomic(
+    out_path: &Path,
+    contents: &[u8],
+    force: bool,
+) -> Result<()> {
     use rand::RngCore;
 
     let ends_with_dir_sep = {
@@ -771,10 +810,15 @@ pub(crate) fn write_private_file_atomic(out_path: &Path, contents: &[u8], force:
 
     #[cfg(windows)]
     {
-        let ext_out_path = win_extended_path(out_path)
-            .with_context(|| format!("failed resolving extended config path {}", out_path.display()))?;
-        let ext_parent = win_extended_path(parent)
-            .with_context(|| format!("failed resolving extended parent path {}", parent.display()))?;
+        let ext_out_path = win_extended_path(out_path).with_context(|| {
+            format!(
+                "failed resolving extended config path {}",
+                out_path.display()
+            )
+        })?;
+        let ext_parent = win_extended_path(parent).with_context(|| {
+            format!("failed resolving extended parent path {}", parent.display())
+        })?;
         if !force && ext_out_path.exists() {
             bail!(
                 "config already exists at {} (pass --force to overwrite)",
@@ -793,14 +837,22 @@ pub(crate) fn write_private_file_atomic(out_path: &Path, contents: &[u8], force:
             .context("cannot guarantee restrictive ACL on Windows without user SID")?;
         let mut stage_dir_opt: Option<PathBuf> = None;
         for _ in 0..8 {
-            let cand = ext_parent.join(format!(".cluster.conf.stage.{}.{}", std::process::id(), random_hex()));
+            let cand = ext_parent.join(format!(
+                ".cluster.conf.stage.{}.{}",
+                std::process::id(),
+                random_hex()
+            ));
             match create_win_private_dir(&cand, &sid) {
                 Ok(()) => {
                     stage_dir_opt = Some(cand);
                     break;
                 }
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(e).with_context(|| format!("failed creating private staging dir {}", cand.display())),
+                Err(e) => {
+                    return Err(e).with_context(|| {
+                        format!("failed creating private staging dir {}", cand.display())
+                    });
+                }
             }
         }
         let stage_dir = stage_dir_opt.context("failed allocating unique staging config dir")?;
@@ -815,8 +867,13 @@ pub(crate) fn write_private_file_atomic(out_path: &Path, contents: &[u8], force:
         const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
         let stage_dir_handle = open_win_dir_pinned(&stage_dir)
             .with_context(|| format!("failed pinning staging dir {}", stage_dir.display()))?;
-        let (stage_attrs, _stage_vol, _stage_hi, _stage_lo) = win_handle_identity(&stage_dir_handle)
-            .with_context(|| format!("failed querying identity of staging dir {}", stage_dir.display()))?;
+        let (stage_attrs, _stage_vol, _stage_hi, _stage_lo) =
+            win_handle_identity(&stage_dir_handle).with_context(|| {
+                format!(
+                    "failed querying identity of staging dir {}",
+                    stage_dir.display()
+                )
+            })?;
         if (stage_attrs & FILE_ATTRIBUTE_DIRECTORY) == 0
             || (stage_attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0
         {
@@ -833,11 +890,18 @@ pub(crate) fn write_private_file_atomic(out_path: &Path, contents: &[u8], force:
         // (and without FILE_SHARE_DELETE), then verify handle attributes, parent identity, and DACL
         // BEFORE writing any secret token bytes.
         let tmp_path = verified_stage_dir.join("cluster.conf");
-        let mut file = create_win_private_new_file(&tmp_path, &sid)
-            .with_context(|| format!("failed creating private staged config {}", tmp_path.display()))?;
+        let mut file = create_win_private_new_file(&tmp_path, &sid).with_context(|| {
+            format!(
+                "failed creating private staged config {}",
+                tmp_path.display()
+            )
+        })?;
         let (file_attrs, _file_vol, _file_hi, _file_lo) = win_handle_identity(&file)?;
         if (file_attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
-            bail!("refusing to write secret config to reparse point {}", tmp_path.display());
+            bail!(
+                "refusing to write secret config to reparse point {}",
+                tmp_path.display()
+            );
         }
         let file_final_path = win_final_path_by_handle(&file)?;
         if file_final_path.parent() != Some(verified_stage_dir.as_path()) {
@@ -882,8 +946,12 @@ pub(crate) fn write_private_file_atomic(out_path: &Path, contents: &[u8], force:
             )
         };
         if pfd < 0 {
-            return Err(io::Error::last_os_error())
-                .with_context(|| format!("failed opening config parent directory {}", parent.display()));
+            return Err(io::Error::last_os_error()).with_context(|| {
+                format!(
+                    "failed opening config parent directory {}",
+                    parent.display()
+                )
+            });
         }
         let parent_dir = unsafe { fs::File::from_raw_fd(pfd) };
         crate::archiver::unix_verify_dir_controlled_by_caller(
@@ -898,9 +966,8 @@ pub(crate) fn write_private_file_atomic(out_path: &Path, contents: &[u8], force:
         impl Drop for UnlinkAtOnAbort<'_> {
             fn drop(&mut self) {
                 if let Some(ref c_name) = self.name {
-                    let _ = unsafe {
-                        libc::unlinkat(self.parent_dir.as_raw_fd(), c_name.as_ptr(), 0)
-                    };
+                    let _ =
+                        unsafe { libc::unlinkat(self.parent_dir.as_raw_fd(), c_name.as_ptr(), 0) };
                 }
             }
         }
@@ -917,7 +984,11 @@ pub(crate) fn write_private_file_atomic(out_path: &Path, contents: &[u8], force:
                 libc::openat(
                     parent_dir.as_raw_fd(),
                     c_tmp_name.as_ptr(),
-                    libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                    libc::O_WRONLY
+                        | libc::O_CREAT
+                        | libc::O_EXCL
+                        | libc::O_NOFOLLOW
+                        | libc::O_CLOEXEC,
                     0o600 as libc::c_uint,
                 )
             };
@@ -929,21 +1000,31 @@ pub(crate) fn write_private_file_atomic(out_path: &Path, contents: &[u8], force:
             if e.kind() == io::ErrorKind::AlreadyExists {
                 continue;
             }
-            return Err(e).with_context(|| format!("failed staging {} in {}", tmp_name, parent.display()));
+            return Err(e)
+                .with_context(|| format!("failed staging {} in {}", tmp_name, parent.display()));
         }
-        let (c_tmp_name, mut file) = stage_opt.context("failed allocating unique staging config path")?;
+        let (c_tmp_name, mut file) =
+            stage_opt.context("failed allocating unique staging config path")?;
         let mut guard = UnlinkAtOnAbort {
             parent_dir: &parent_dir,
             name: Some(c_tmp_name.clone()),
         };
         if unsafe { libc::fchmod(file.as_raw_fd(), 0o600) } != 0 {
-            return Err(io::Error::last_os_error())
-                .with_context(|| format!("failed setting 0600 permissions on staged config in {}", parent.display()));
+            return Err(io::Error::last_os_error()).with_context(|| {
+                format!(
+                    "failed setting 0600 permissions on staged config in {}",
+                    parent.display()
+                )
+            });
         }
         let mut st: libc::stat = unsafe { std::mem::zeroed() };
         if unsafe { libc::fstat(file.as_raw_fd(), &mut st) } != 0 {
-            return Err(io::Error::last_os_error())
-                .with_context(|| format!("failed verifying 0600 permissions on staged config in {}", parent.display()));
+            return Err(io::Error::last_os_error()).with_context(|| {
+                format!(
+                    "failed verifying 0600 permissions on staged config in {}",
+                    parent.display()
+                )
+            });
         }
         if (u32::from(st.st_mode as u16) & 0o7777) != 0o600 {
             bail!(
@@ -991,17 +1072,28 @@ pub(crate) fn write_private_file_atomic(out_path: &Path, contents: &[u8], force:
     {
         let mut stage_opt: Option<(PathBuf, fs::File)> = None;
         for _ in 0..8 {
-            let cand = parent.join(format!(".cluster.conf.tmp.{}.{}", std::process::id(), random_hex()));
-            match fs::OpenOptions::new().write(true).create_new(true).open(&cand) {
+            let cand = parent.join(format!(
+                ".cluster.conf.tmp.{}.{}",
+                std::process::id(),
+                random_hex()
+            ));
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&cand)
+            {
                 Ok(f) => {
                     stage_opt = Some((cand, f));
                     break;
                 }
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(e).with_context(|| format!("failed staging {}", cand.display())),
+                Err(e) => {
+                    return Err(e).with_context(|| format!("failed staging {}", cand.display()));
+                }
             }
         }
-        let (tmp_path, mut file) = stage_opt.context("failed allocating unique staging config path")?;
+        let (tmp_path, mut file) =
+            stage_opt.context("failed allocating unique staging config path")?;
         let mut guard = RemoveOnAbort(Some(tmp_path.clone()));
         file.write_all(contents)?;
         file.sync_all()?;
@@ -1038,14 +1130,18 @@ pub(crate) fn classify_remote_bind_host(host_part: &str) -> RemoteBindFamily {
     RemoteBindFamily::Hostname
 }
 
-pub(crate) fn read_bounded_peer_line<R: io::BufRead>(reader: &mut R, max_bytes: usize) -> Result<String> {
+pub(crate) fn read_bounded_peer_line<R: io::BufRead>(
+    reader: &mut R,
+    max_bytes: usize,
+) -> Result<String> {
     use std::io::{BufRead as _, Read as _};
     let mut raw = Vec::new();
     reader
         .take((max_bytes + 1) as u64)
         .read_until(b'\n', &mut raw)
         .context("failed reading remote peer list from stdin")?;
-    let exceeds = raw.len() > max_bytes && !(raw.len() == max_bytes + 1 && raw.last() == Some(&b'\n'));
+    let exceeds =
+        raw.len() > max_bytes && !(raw.len() == max_bytes + 1 && raw.last() == Some(&b'\n'));
     if exceeds {
         bail!(
             "remote peer list input exceeds maximum allowed size ({} bytes); reduce remote peer list",
@@ -1094,7 +1190,9 @@ pub fn run_init_wizard(
                 "Local host detected: {} ({}) | {} threads | {} MiB available RAM\n",
                 info.hostname, info.os_arch, info.total_threads, info.avail_mem_mb
             );
-            print!("Enter remote worker addresses (comma-separated, e.g. 192.168.1.40:7878,100.64.0.10:7878) or Enter for local-only: ");
+            print!(
+                "Enter remote worker addresses (comma-separated, e.g. 192.168.1.40:7878,100.64.0.10:7878) or Enter for local-only: "
+            );
             io::stdout().flush()?;
             let line = read_bounded_peer_line(&mut io::stdin().lock(), MAX_CLUSTER_CONFIG_BYTES)?;
             line.trim()
@@ -1160,8 +1258,8 @@ pub fn run_init_wizard(
 
     let auto_discovered_this = output.is_none()
         && discover_default_cluster_config().as_deref() == Some(out_path.as_path());
-    let has_env_token = std::env::var_os("CRUSHGRID_TOKEN")
-        .is_some_and(|v| !v.to_string_lossy().trim().is_empty());
+    let has_env_token =
+        std::env::var_os("CRUSHGRID_TOKEN").is_some_and(|v| !v.to_string_lossy().trim().is_empty());
     print!(
         "{}",
         format_init_guidance(
@@ -1197,7 +1295,8 @@ pub(crate) fn format_init_guidance(
                 "\nNote: --force wrote a new token. Stop any already-running `crushgrid worker` processes on remote hosts and restart them after installing the new token so they can authenticate with this coordinator."
             );
         }
-        let mut deduped_binds: Vec<&(RemoteBindFamily, String)> = Vec::with_capacity(remote_binds.len());
+        let mut deduped_binds: Vec<&(RemoteBindFamily, String)> =
+            Vec::with_capacity(remote_binds.len());
         let mut seen_binds: std::collections::HashSet<&(RemoteBindFamily, String)> =
             std::collections::HashSet::with_capacity(remote_binds.len());
         for entry in remote_binds {
@@ -1211,7 +1310,10 @@ pub(crate) fn format_init_guidance(
             out_path.display()
         );
         if is_windows {
-            let _ = writeln!(out, "  $cred = Read-Host -AsSecureString \"CRUSHGRID_TOKEN\"");
+            let _ = writeln!(
+                out,
+                "  $cred = Read-Host -AsSecureString \"CRUSHGRID_TOKEN\""
+            );
             let _ = writeln!(
                 out,
                 "  $env:CRUSHGRID_TOKEN = [System.Net.NetworkCredential]::new(\"\", $cred).Password"
@@ -1266,11 +1368,7 @@ pub(crate) fn format_init_guidance(
                         format!("<BIND_ADDR>:{}", port)
                     }
                 };
-                let _ = writeln!(
-                    out,
-                    "  crushgrid worker --bind {} --max-mem 8G",
-                    bind_arg
-                );
+                let _ = writeln!(out, "  crushgrid worker --bind {} --max-mem 8G", bind_arg);
             }
             if saw_hostname {
                 let _ = writeln!(
@@ -1294,7 +1392,10 @@ pub(crate) fn format_init_guidance(
             "  (Note: `crushgrid doctor` only checks auto-discovered default config paths.)"
         );
     } else {
-        let _ = writeln!(out, "\nVerify anytime with:\n  crushgrid probe\n  crushgrid doctor");
+        let _ = writeln!(
+            out,
+            "\nVerify anytime with:\n  crushgrid probe\n  crushgrid doctor"
+        );
     }
     if has_env_token {
         let clear_cmd = if is_windows {
@@ -1323,7 +1424,10 @@ pub fn run_doctor() -> Result<()> {
 
     println!("\n=== crushgrid System & Network Doctor ===");
     println!("  Host / OS       : {} ({})", info.hostname, info.os_arch);
-    println!("  CPU             : {} ({} threads)", info.cpu_brand, info.total_threads);
+    println!(
+        "  CPU             : {} ({} threads)",
+        info.cpu_brand, info.total_threads
+    );
     println!(
         "  Memory          : {} MiB avail / {} MiB total (auto mem-limit: {} MiB)",
         info.avail_mem_mb, info.total_mem_mb, auto_mem_mb
@@ -1360,10 +1464,9 @@ pub fn run_doctor() -> Result<()> {
     {
         let cc = fs::read_to_string("/proc/sys/net/ipv4/tcp_congestion_control")
             .unwrap_or_else(|_| "unknown".into());
-        let rmem = fs::read_to_string("/proc/sys/net/core/rmem_max")
-            .unwrap_or_else(|_| "0".into());
-        let mtu_probe = fs::read_to_string("/proc/sys/net/ipv4/tcp_mtu_probing")
-            .unwrap_or_else(|_| "0".into());
+        let rmem = fs::read_to_string("/proc/sys/net/core/rmem_max").unwrap_or_else(|_| "0".into());
+        let mtu_probe =
+            fs::read_to_string("/proc/sys/net/ipv4/tcp_mtu_probing").unwrap_or_else(|_| "0".into());
         let cc_trim = cc.trim();
         let rmem_val: u64 = rmem.trim().parse().unwrap_or(0);
         let rmem_str = if rmem_val >= 1024 * 1024 {
@@ -1378,7 +1481,9 @@ pub fn run_doctor() -> Result<()> {
             mtu_probe.trim()
         );
         if cc_trim != "bbr" || rmem_val < 8 * 1024 * 1024 {
-            println!("  Recommendation  : Run `sudo ./scripts/tune-linux.sh --persist` to enable TCP BBR and 16 MiB autotuning.");
+            println!(
+                "  Recommendation  : Run `sudo ./scripts/tune-linux.sh --persist` to enable TCP BBR and 16 MiB autotuning."
+            );
         } else {
             println!("  Network Tuning  : OK (BBR + high-BDP buffers active)");
         }
@@ -1386,11 +1491,17 @@ pub fn run_doctor() -> Result<()> {
 
     #[cfg(windows)]
     {
-        println!("  Network Tuning  : Run `powershell -ExecutionPolicy Bypass -File .\\scripts\\tune-windows.ps1 -Status` to inspect Windows TCP.");
+        println!(
+            "  Network Tuning  : Run `powershell -ExecutionPolicy Bypass -File .\\scripts\\tune-windows.ps1 -Status` to inspect Windows TCP."
+        );
     }
 
-    println!("  Codecs Built-in : zstd (LDM), bzip3 (BWT+CM), ppmd (PPMd7), lzma2, lzma2-bcj (x86), lz4");
-    println!("  Security        : Mutual BLAKE3 PSK auth + AES-256-GCM (header AAD, post-auth encrypted caps)");
+    println!(
+        "  Codecs Built-in : zstd (LDM), bzip3 (BWT+CM), ppmd (PPMd7), lzma2, lzma2-bcj (x86), lz4"
+    );
+    println!(
+        "  Security        : Mutual BLAKE3 PSK auth + AES-256-GCM (header AAD, post-auth encrypted caps)"
+    );
     println!("=============================================\n");
     Ok(())
 }
@@ -1537,7 +1648,10 @@ pub fn validate_token_security(token: &str) -> Result<()> {
 }
 
 /// Validate semantic values in a loaded `ClusterFileConfig` (used by `doctor` and config checks).
-pub fn validate_cluster_config_with_env(cfg: &ClusterFileConfig, env_token: Option<&str>) -> Result<()> {
+pub fn validate_cluster_config_with_env(
+    cfg: &ClusterFileConfig,
+    env_token: Option<&str>,
+) -> Result<()> {
     if let Some(ref s) = cfg.security {
         let _ = SecurityMode::from_str(s)?;
     }
@@ -1591,9 +1705,12 @@ pub fn load_cluster_file(path: &Path) -> Result<ClusterFileConfig> {
     let file = open_opts
         .open(path)
         .with_context(|| format!("failed opening cluster config {}", path.display()))?;
-    let meta = file
-        .metadata()
-        .with_context(|| format!("failed reading metadata for cluster config {}", path.display()))?;
+    let meta = file.metadata().with_context(|| {
+        format!(
+            "failed reading metadata for cluster config {}",
+            path.display()
+        )
+    })?;
     if !meta.is_file() {
         bail!("cluster config '{}' must be a regular file", path.display());
     }
@@ -1610,18 +1727,23 @@ pub fn load_cluster_file(path: &Path) -> Result<ClusterFileConfig> {
     }
     let text = String::from_utf8(raw)
         .with_context(|| format!("cluster config '{}' is not valid UTF-8", path.display()))?;
-    let escaped_double_quotes = text
-        .lines()
-        .any(|l| l.trim().eq_ignore_ascii_case("# crushgrid-config-format: 2"));
+    let escaped_double_quotes = text.lines().any(|l| {
+        l.trim()
+            .eq_ignore_ascii_case("# crushgrid-config-format: 2")
+    });
     let mut cfg = ClusterFileConfig::default();
     for (lineno, raw_line) in text.lines().enumerate() {
         let line = strip_unquoted_comment(raw_line, escaped_double_quotes).trim();
         if line.is_empty() {
             continue;
         }
-        let (k, v) = line
-            .split_once('=')
-            .with_context(|| format!("invalid syntax in {} line {}: expected key = value", path.display(), lineno + 1))?;
+        let (k, v) = line.split_once('=').with_context(|| {
+            format!(
+                "invalid syntax in {} line {}: expected key = value",
+                path.display(),
+                lineno + 1
+            )
+        })?;
         let key = k.trim().to_ascii_lowercase();
         let val = parse_config_value(v.trim(), escaped_double_quotes)
             .with_context(|| format!("invalid syntax in {} line {}", path.display(), lineno + 1))?;
@@ -1631,11 +1753,18 @@ pub fn load_cluster_file(path: &Path) -> Result<ClusterFileConfig> {
             "wire_codec" | "wire-codec" => cfg.wire_codec = Some(val),
             "mem_limit" | "mem-limit" => cfg.mem_limit = Some(val),
             "streams" => {
-                let s: usize = val.parse().with_context(|| format!("invalid streams on line {}", lineno + 1))?;
+                let s: usize = val
+                    .parse()
+                    .with_context(|| format!("invalid streams on line {}", lineno + 1))?;
                 cfg.streams = Some(s.clamp(1, 8));
             }
             "node" => cfg.nodes.push(val),
-            other => bail!("unknown key '{}' in {} line {}", other, path.display(), lineno + 1),
+            other => bail!(
+                "unknown key '{}' in {} line {}",
+                other,
+                path.display(),
+                lineno + 1
+            ),
         }
     }
     Ok(cfg)
@@ -1689,7 +1818,10 @@ pub fn local_worker_caps(max_threads: Option<usize>, max_mem_bytes: Option<usize
         .unwrap_or(info.total_threads);
     let default_mem_mb = (info.avail_mem_mb / 2).clamp(256, 8192);
     let eff_mem_mb = max_mem_bytes
-        .map(|b| ((b / (1024 * 1024)).min(u32::MAX as usize) as u32).clamp(64, info.total_mem_mb.max(256)))
+        .map(|b| {
+            ((b / (1024 * 1024)).min(u32::MAX as usize) as u32)
+                .clamp(64, info.total_mem_mb.max(256))
+        })
         .unwrap_or(default_mem_mb);
 
     WorkerCaps {
@@ -1710,11 +1842,23 @@ pub fn parse_size(s: &str) -> Result<usize> {
         bail!("empty size string");
     }
     let upper = s.to_ascii_uppercase();
-    let (num_str, mult_u128): (&str, u128) = if let Some(n) = upper.strip_suffix("GIB").or_else(|| upper.strip_suffix("GB")).or_else(|| upper.strip_suffix('G')) {
+    let (num_str, mult_u128): (&str, u128) = if let Some(n) = upper
+        .strip_suffix("GIB")
+        .or_else(|| upper.strip_suffix("GB"))
+        .or_else(|| upper.strip_suffix('G'))
+    {
         (n, 1024 * 1024 * 1024)
-    } else if let Some(n) = upper.strip_suffix("MIB").or_else(|| upper.strip_suffix("MB")).or_else(|| upper.strip_suffix('M')) {
+    } else if let Some(n) = upper
+        .strip_suffix("MIB")
+        .or_else(|| upper.strip_suffix("MB"))
+        .or_else(|| upper.strip_suffix('M'))
+    {
         (n, 1024 * 1024)
-    } else if let Some(n) = upper.strip_suffix("KIB").or_else(|| upper.strip_suffix("KB")).or_else(|| upper.strip_suffix('K')) {
+    } else if let Some(n) = upper
+        .strip_suffix("KIB")
+        .or_else(|| upper.strip_suffix("KB"))
+        .or_else(|| upper.strip_suffix('K'))
+    {
         (n, 1024)
     } else if let Some(n) = upper.strip_suffix('B') {
         (n, 1)
@@ -1723,7 +1867,9 @@ pub fn parse_size(s: &str) -> Result<usize> {
     };
     let trimmed_num = num_str.trim();
     if !trimmed_num.is_empty() && trimmed_num.bytes().all(|b| b.is_ascii_digit()) {
-        let val: u128 = trimmed_num.parse().with_context(|| format!("invalid size '{}'", s))?;
+        let val: u128 = trimmed_num
+            .parse()
+            .with_context(|| format!("invalid size '{}'", s))?;
         if val == 0 {
             bail!("size must be positive: '{}'", s);
         }
@@ -1733,7 +1879,9 @@ pub fn parse_size(s: &str) -> Result<usize> {
         return usize::try_from(scaled)
             .with_context(|| format!("size '{}' exceeds addressable byte range", s));
     }
-    let val: f64 = trimmed_num.parse().with_context(|| format!("invalid size '{}'", s))?;
+    let val: f64 = trimmed_num
+        .parse()
+        .with_context(|| format!("invalid size '{}'", s))?;
     if val <= 0.0 || !val.is_finite() {
         bail!("size must be positive: '{}'", s);
     }
@@ -1769,7 +1917,9 @@ pub fn resolve_target_addrs(target: &str) -> Result<Vec<std::net::SocketAddr>> {
         } else {
             resolve_ipv6_zone_scope_id(zone)?
         };
-        return Ok(vec![SocketAddr::V6(SocketAddrV6::new(ip, port, 0, scope_id))]);
+        return Ok(vec![SocketAddr::V6(SocketAddrV6::new(
+            ip, port, 0, scope_id,
+        ))]);
     }
     let addrs: Vec<SocketAddr> = target
         .to_socket_addrs()
@@ -1816,13 +1966,17 @@ impl ThreadAlloc {
         } else if s == "max" || s == "all" {
             Ok(Self::Max)
         } else if let Some(pct) = s.strip_suffix('%') {
-            let p: u8 = pct.parse().with_context(|| format!("invalid thread percentage '{}'", s))?;
+            let p: u8 = pct
+                .parse()
+                .with_context(|| format!("invalid thread percentage '{}'", s))?;
             if p == 0 || p > 100 {
                 bail!("thread percentage must be 1..=100");
             }
             Ok(Self::Percent(p))
         } else {
-            let n: usize = s.parse().with_context(|| format!("invalid thread count '{}'", s))?;
+            let n: usize = s
+                .parse()
+                .with_context(|| format!("invalid thread count '{}'", s))?;
             if n == 0 {
                 bail!("thread count must be >= 1");
             }
@@ -1895,7 +2049,10 @@ impl NodeSpec {
                 .split_once(']')
                 .with_context(|| format!("unclosed IPv6 bracket in node spec '{}'", spec))?;
             if addr.is_empty() || addr.chars().any(|c| c.is_whitespace()) {
-                bail!("invalid IPv6 address inside brackets in node spec '{}'", spec);
+                bail!(
+                    "invalid IPv6 address inside brackets in node spec '{}'",
+                    spec
+                );
             }
             let (ip_str, zone_opt) = addr
                 .split_once('%')
@@ -1956,7 +2113,10 @@ impl NodeSpec {
                 )
             })?;
             if port == 0 {
-                bail!("invalid port 0 in node spec '{}' (expected 1..=65535)", spec);
+                bail!(
+                    "invalid port 0 in node spec '{}' (expected 1..=65535)",
+                    spec
+                );
             }
             format!("{}:{}", host_part, port)
         } else {
@@ -2201,7 +2361,10 @@ impl BenchScratchCleanup {
             let mut st: libc::stat = unsafe { std::mem::zeroed() };
             if unsafe { libc::fstat(f.as_raw_fd(), &mut st) } != 0 {
                 return Err(io::Error::last_os_error()).with_context(|| {
-                    format!("failed inspecting benchmark scratch directory {}", path.display())
+                    format!(
+                        "failed inspecting benchmark scratch directory {}",
+                        path.display()
+                    )
                 });
             }
             let cur_id = (st.st_dev as u64, st.st_ino as u64);
@@ -2226,7 +2389,10 @@ impl BenchScratchCleanup {
                 )
             })?;
             let (attrs, v, hi, lo) = win_handle_identity(&h).with_context(|| {
-                format!("failed inspecting benchmark scratch directory {}", path.display())
+                format!(
+                    "failed inspecting benchmark scratch directory {}",
+                    path.display()
+                )
             })?;
             if (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0
                 || (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0
@@ -2312,7 +2478,8 @@ fn unix_empty_pinned_dir(dir_fd: libc::c_int, depth: usize) {
     }
     for c_ent in names {
         let mut st: libc::stat = unsafe { std::mem::zeroed() };
-        if unsafe { libc::fstatat(dir_fd, c_ent.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } != 0 {
+        if unsafe { libc::fstatat(dir_fd, c_ent.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } != 0
+        {
             continue;
         }
         if (st.st_mode & libc::S_IFMT) == libc::S_IFDIR {
@@ -2389,7 +2556,9 @@ pub(crate) fn open_win_dir_pinned_for_delete(path: &Path) -> io::Result<fs::File
     // Omit FILE_SHARE_DELETE so no other principal can rename or replace the scratch directory while pinned,
     // and request READ_CONTROL so owner/DACL verification can query GetSecurityInfo directly on the handle.
     fs::OpenOptions::new()
-        .access_mode(FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | READ_CONTROL | DELETE | SYNCHRONIZE)
+        .access_mode(
+            FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | READ_CONTROL | DELETE | SYNCHRONIZE,
+        )
         .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
         .open(&ext)
@@ -2501,16 +2670,19 @@ pub(crate) fn create_pinned_bench_scratch_dir(
             )
         };
         if pfd < 0 {
-            return Err(io::Error::last_os_error()).with_context(|| {
-                format!("failed opening benchmark workdir {}", dir.display())
-            });
+            return Err(io::Error::last_os_error())
+                .with_context(|| format!("failed opening benchmark workdir {}", dir.display()));
         }
         let parent_dir = unsafe { fs::File::from_raw_fd(pfd) };
         let parent_label = dir.display().to_string();
         unix_dir_prevents_entry_replacement(parent_dir.as_raw_fd(), &parent_label)?;
 
         for idx in 0u32..10_000 {
-            let suffix = if idx == 0 { String::new() } else { format!("_{}", idx) };
+            let suffix = if idx == 0 {
+                String::new()
+            } else {
+                format!("_{}", idx)
+            };
             let name = format!(".crushgrid_bench_{}{}", pid, suffix);
             let cand = dir.join(&name);
             if same_as_input(&cand) {
@@ -2563,14 +2735,21 @@ pub(crate) fn create_pinned_bench_scratch_dir(
             if sfd < 0 {
                 let err = io::Error::last_os_error();
                 return Err(err).with_context(|| {
-                    format!("failed pinning benchmark scratch directory {}", cand.display())
+                    format!(
+                        "failed pinning benchmark scratch directory {}",
+                        cand.display()
+                    )
                 });
             }
             let scratch_dir = unsafe { fs::File::from_raw_fd(sfd) };
             let mut st: libc::stat = unsafe { std::mem::zeroed() };
             if unsafe { libc::fstat(scratch_dir.as_raw_fd(), &mut st) } != 0 {
-                return Err(io::Error::last_os_error())
-                    .with_context(|| format!("fstat failed on benchmark scratch directory {}", cand.display()));
+                return Err(io::Error::last_os_error()).with_context(|| {
+                    format!(
+                        "fstat failed on benchmark scratch directory {}",
+                        cand.display()
+                    )
+                });
             }
             let euid = unsafe { libc::geteuid() };
             if (st.st_mode & libc::S_IFMT) != libc::S_IFDIR || st.st_uid != euid {
@@ -2622,7 +2801,11 @@ pub(crate) fn create_pinned_bench_scratch_dir(
         let user_sid = current_windows_user_sid()
             .context("failed resolving current Windows user SID for benchmark scratch directory")?;
         for idx in 0u32..10_000 {
-            let suffix = if idx == 0 { String::new() } else { format!("_{}", idx) };
+            let suffix = if idx == 0 {
+                String::new()
+            } else {
+                format!("_{}", idx)
+            };
             let cand = dir.join(format!(".crushgrid_bench_{}{}", pid, suffix));
             if same_as_input(&cand) {
                 continue;
@@ -2643,7 +2826,10 @@ pub(crate) fn create_pinned_bench_scratch_dir(
                 }
             }
             let dir_handle = open_win_dir_pinned_for_delete(&cand).with_context(|| {
-                format!("failed pinning Windows benchmark scratch directory {}", cand.display())
+                format!(
+                    "failed pinning Windows benchmark scratch directory {}",
+                    cand.display()
+                )
             })?;
             let (d_attrs, d_vol, d_hi, d_lo) = win_handle_identity(&dir_handle)
                 .context("failed querying Windows benchmark scratch directory identity")?;
@@ -2696,7 +2882,11 @@ pub(crate) fn create_pinned_bench_scratch_dir(
     #[cfg(not(any(unix, windows)))]
     {
         for idx in 0u32..10_000 {
-            let suffix = if idx == 0 { String::new() } else { format!("_{}", idx) };
+            let suffix = if idx == 0 {
+                String::new()
+            } else {
+                format!("_{}", idx)
+            };
             let cand = dir.join(format!(".crushgrid_bench_{}{}", pid, suffix));
             if same_as_input(&cand) {
                 continue;

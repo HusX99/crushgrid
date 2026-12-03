@@ -215,15 +215,10 @@ pub fn build_pack_plan(
                 let is_named_skip = !is_os_skip
                     && excludes_names.iter().any(|ex| {
                         #[cfg(windows)]
-                        let ex_parts: Vec<&str> = ex
-                            .split(['/', '\\'])
-                            .filter(|s| !s.is_empty())
-                            .collect();
+                        let ex_parts: Vec<&str> =
+                            ex.split(['/', '\\']).filter(|s| !s.is_empty()).collect();
                         #[cfg(not(windows))]
-                        let ex_parts: Vec<&str> = ex
-                            .split('/')
-                            .filter(|s| !s.is_empty())
-                            .collect();
+                        let ex_parts: Vec<&str> = ex.split('/').filter(|s| !s.is_empty()).collect();
                         if ex_parts.is_empty() {
                             return false;
                         }
@@ -419,7 +414,9 @@ fn validate_manifest_entries_for_case<'a>(
     }
     charge_manifest_metadata_bytes(
         metadata_bytes,
-        files.len().saturating_mul(std::mem::size_of::<PackedFileEntry>()),
+        files
+            .len()
+            .saturating_mul(std::mem::size_of::<PackedFileEntry>()),
     )?;
     let mut parsed_entries = Vec::with_capacity(files.len().min(65_536));
     let mut trie: Vec<ManifestTrieNode> = Vec::with_capacity(files.len().min(65_536) + 1);
@@ -431,9 +428,13 @@ fn validate_manifest_entries_for_case<'a>(
     let mut total_components: usize = 0;
     for f in files {
         charge_manifest_metadata_bytes(metadata_bytes, f.rel_path.len())?;
-        let comps = validate_rel_components_budgeted(&f.rel_path, &mut total_components, metadata_bytes)?;
+        let comps =
+            validate_rel_components_budgeted(&f.rel_path, &mut total_components, metadata_bytes)?;
         if !f.is_dir && comps.is_empty() {
-            bail!("security: rejected empty archive file path '{}'", f.rel_path);
+            bail!(
+                "security: rejected empty archive file path '{}'",
+                f.rel_path
+            );
         }
         if !comps.is_empty() {
             let mut cur = 0usize;
@@ -444,7 +445,10 @@ fn validate_manifest_entries_for_case<'a>(
                 if let Some(&child_idx) = trie[cur].children.get(ckey.as_ref()) {
                     match (trie[child_idx].state, is_last, f.is_dir) {
                         (ManifestEntryState::ExplicitFile, true, false) => {
-                            bail!("corrupted archive manifest: duplicate path '{}'", f.rel_path);
+                            bail!(
+                                "corrupted archive manifest: duplicate path '{}'",
+                                f.rel_path
+                            );
                         }
                         (ManifestEntryState::ExplicitFile, true, true) => {
                             bail!(
@@ -459,7 +463,10 @@ fn validate_manifest_entries_for_case<'a>(
                             );
                         }
                         (ManifestEntryState::ExplicitDir, true, true) => {
-                            bail!("corrupted archive manifest: duplicate path '{}'", f.rel_path);
+                            bail!(
+                                "corrupted archive manifest: duplicate path '{}'",
+                                f.rel_path
+                            );
                         }
                         (ManifestEntryState::ExplicitDir, true, false)
                         | (ManifestEntryState::ImplicitDir, true, false) => {
@@ -471,7 +478,11 @@ fn validate_manifest_entries_for_case<'a>(
                         (ManifestEntryState::ImplicitDir, true, true) => {
                             trie[child_idx].state = ManifestEntryState::ExplicitDir;
                         }
-                        (ManifestEntryState::ExplicitDir | ManifestEntryState::ImplicitDir, false, _) => {}
+                        (
+                            ManifestEntryState::ExplicitDir | ManifestEntryState::ImplicitDir,
+                            false,
+                            _,
+                        ) => {}
                     }
                     cur = child_idx;
                 } else {
@@ -575,7 +586,10 @@ fn staged_file_metadata_bytes(
             .saturating_add(rel_len)
             .saturating_add(tmp_comps_len_bytes)
             .saturating_add(acl_cap),
-        |acc, c| acc.saturating_add(c.len()).saturating_add(std::mem::size_of::<std::ffi::OsString>()),
+        |acc, c| {
+            acc.saturating_add(c.len())
+                .saturating_add(std::mem::size_of::<std::ffi::OsString>())
+        },
     )
 }
 
@@ -587,9 +601,13 @@ fn comps_metadata_bytes(comps: &[std::ffi::OsString]) -> usize {
 }
 
 /// Destination-independent manifest preflight shared by both `pack` and `unpack`.
-pub(crate) fn validate_manifest_preflight(files: &[PackedFileEntry], total_orig_size: u64) -> Result<()> {
+pub(crate) fn validate_manifest_preflight(
+    files: &[PackedFileEntry],
+    total_orig_size: u64,
+) -> Result<()> {
     let mut metadata_bytes = 0usize;
-    let parsed = validate_manifest_entries_for_case(files, total_orig_size, false, &mut metadata_bytes)?;
+    let parsed =
+        validate_manifest_entries_for_case(files, total_orig_size, false, &mut metadata_bytes)?;
     for (comps, f) in parsed {
         if !f.is_dir {
             let parent_bytes = if comps.len() > 1 {
@@ -600,20 +618,26 @@ pub(crate) fn validate_manifest_preflight(files: &[PackedFileEntry], total_orig_
             let tmp_comps_bytes = parent_bytes
                 .saturating_add(MAX_STAGED_TMP_NAME_BYTES)
                 .saturating_add(std::mem::size_of::<std::ffi::OsString>());
-            let staged_mem = staged_file_metadata_bytes(&comps, tmp_comps_bytes, f.rel_path.len(), 0);
+            let staged_mem =
+                staged_file_metadata_bytes(&comps, tmp_comps_bytes, f.rel_path.len(), 0);
             let span_mem = if f.size > 0 {
                 std::mem::size_of::<(u64, u64, UnpackTarget)>().saturating_add(tmp_comps_bytes)
             } else {
                 0
             };
-            charge_manifest_metadata_bytes(&mut metadata_bytes, staged_mem.saturating_add(span_mem))?;
+            charge_manifest_metadata_bytes(
+                &mut metadata_bytes,
+                staged_mem.saturating_add(span_mem),
+            )?;
         }
     }
     Ok(())
 }
 
 fn validate_rel_components_scan(rel_path: &str) -> Result<(usize, usize)> {
-    if rel_path.contains('\0') || (cfg!(windows) && (rel_path.contains('\\') || rel_path.contains(':'))) {
+    if rel_path.contains('\0')
+        || (cfg!(windows) && (rel_path.contains('\\') || rel_path.contains(':')))
+    {
         bail!("security: rejected unsafe archive path '{}'", rel_path);
     }
     let mut count = 0usize;
@@ -630,7 +654,10 @@ fn validate_rel_components_scan(rel_path: &str) -> Result<(usize, usize)> {
                 }
                 // Guard against platform prefixes embedded inside a single component (e.g., Windows `C:evil`).
                 let mut single_it = Path::new(c).components();
-                if !matches!((single_it.next(), single_it.next()), (Some(Component::Normal(_)), None)) {
+                if !matches!(
+                    (single_it.next(), single_it.next()),
+                    (Some(Component::Normal(_)), None)
+                ) {
                     bail!("security: rejected unsafe archive path '{}'", rel_path);
                 }
                 count += 1;
@@ -727,9 +754,8 @@ impl MultiFileStreamReader {
                     break;
                 }
                 let p = &self.abs_paths[self.idx];
-                self.cur_file = Some(
-                    File::open(p).with_context(|| format!("failed reading {}", p.display()))?,
-                );
+                self.cur_file =
+                    Some(File::open(p).with_context(|| format!("failed reading {}", p.display()))?);
                 self.cur_remaining = self.sizes[self.idx];
                 self.idx += 1;
             }
@@ -889,7 +915,11 @@ fn dest_is_case_insensitive(dest_root: &Path) -> bool {
     {
         let mut anc = Some(dest_root);
         while let Some(p) = anc {
-            let target = if p.as_os_str().is_empty() { Path::new(".") } else { p };
+            let target = if p.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                p
+            };
             if target.exists() {
                 use std::ffi::CString;
                 use std::os::unix::ffi::OsStrExt;
@@ -1105,10 +1135,7 @@ mod win_rel {
             token_information_length: u32,
             return_length: *mut u32,
         ) -> i32;
-        fn ConvertSidToStringSidW(
-            sid: *mut core::ffi::c_void,
-            string_sid: *mut *mut u16,
-        ) -> i32;
+        fn ConvertSidToStringSidW(sid: *mut core::ffi::c_void, string_sid: *mut *mut u16) -> i32;
         fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
             string_security_descriptor: *const u16,
             string_sd_revision: u32,
@@ -1200,18 +1227,30 @@ mod win_rel {
         let mut token_h: RawHandle = std::ptr::null_mut();
         if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token_h) } == 0 {
             return Err(std::io::Error::last_os_error()).with_context(|| {
-                format!("failed opening process token for private staging DACL of '{}'", rel_display)
+                format!(
+                    "failed opening process token for private staging DACL of '{}'",
+                    rel_display
+                )
             });
         }
         let _tok_guard = RawHandleGuard(token_h);
 
         let mut needed: u32 = 0;
         let _ = unsafe {
-            GetTokenInformation(token_h, TOKEN_USER_CLASS, std::ptr::null_mut(), 0, &mut needed)
+            GetTokenInformation(
+                token_h,
+                TOKEN_USER_CLASS,
+                std::ptr::null_mut(),
+                0,
+                &mut needed,
+            )
         };
         if needed == 0 {
             return Err(std::io::Error::last_os_error()).with_context(|| {
-                format!("failed querying token user size for private staging DACL of '{}'", rel_display)
+                format!(
+                    "failed querying token user size for private staging DACL of '{}'",
+                    rel_display
+                )
             });
         }
         if (needed as usize) < std::mem::size_of::<TokenUser>() {
@@ -1233,16 +1272,26 @@ mod win_rel {
         } == 0
         {
             return Err(std::io::Error::last_os_error()).with_context(|| {
-                format!("failed reading token user SID for private staging DACL of '{}'", rel_display)
+                format!(
+                    "failed reading token user SID for private staging DACL of '{}'",
+                    rel_display
+                )
             });
         }
-        let user_sid_ptr = unsafe { std::ptr::read_unaligned(buf.as_ptr().cast::<TokenUser>()).user.sid };
+        let user_sid_ptr = unsafe {
+            std::ptr::read_unaligned(buf.as_ptr().cast::<TokenUser>())
+                .user
+                .sid
+        };
         let mut sid_wstr: *mut u16 = std::ptr::null_mut();
         let conv_ok = unsafe { ConvertSidToStringSidW(user_sid_ptr, &mut sid_wstr) };
         let _keep_token_buf_alive = &buf;
         if conv_ok == 0 || sid_wstr.is_null() {
             return Err(std::io::Error::last_os_error()).with_context(|| {
-                format!("failed formatting user SID for private staging DACL of '{}'", rel_display)
+                format!(
+                    "failed formatting user SID for private staging DACL of '{}'",
+                    rel_display
+                )
             });
         }
         let _sid_guard = LocalFreeGuard(sid_wstr.cast());
@@ -1252,7 +1301,8 @@ mod win_rel {
                 sid_len += 1;
             }
         }
-        let sid_str = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(sid_wstr, sid_len) });
+        let sid_str =
+            String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(sid_wstr, sid_len) });
         let sddl = format!("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;{})", sid_str);
         let mut sddl_w: Vec<u16> = sddl.encode_utf16().collect();
         sddl_w.push(0);
@@ -1269,7 +1319,10 @@ mod win_rel {
             || sd_ptr.is_null()
         {
             return Err(std::io::Error::last_os_error()).with_context(|| {
-                format!("failed building protected staging DACL for '{}'", rel_display)
+                format!(
+                    "failed building protected staging DACL for '{}'",
+                    rel_display
+                )
             });
         }
         Ok(LocalFreeGuard(sd_ptr))
@@ -1309,7 +1362,10 @@ mod win_rel {
         aces: Option<Vec<Vec<u8>>>,
     }
 
-    fn extract_dacl_aces(dacl: *mut core::ffi::c_void, rel_display: &str) -> Result<Option<Vec<Vec<u8>>>> {
+    fn extract_dacl_aces(
+        dacl: *mut core::ffi::c_void,
+        rel_display: &str,
+    ) -> Result<Option<Vec<Vec<u8>>>> {
         if dacl.is_null() {
             return Ok(None);
         }
@@ -1343,7 +1399,8 @@ mod win_rel {
             if sz < std::mem::size_of::<AceHeader>() {
                 bail!("invalid ACE size {} on '{}'", sz, rel_display);
             }
-            let mut bytes = unsafe { std::slice::from_raw_parts(ace_ptr.cast::<u8>(), sz) }.to_vec();
+            let mut bytes =
+                unsafe { std::slice::from_raw_parts(ace_ptr.cast::<u8>(), sz) }.to_vec();
             // Normalize INHERITED_ACE flag so effective access entries compare identically across canonicalization.
             bytes[1] &= !INHERITED_ACE;
             aces.push(bytes);
@@ -1488,7 +1545,8 @@ mod win_rel {
         let mut probe_opt = None;
         for _ in 0..32 {
             let seq = PROBE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let cand = std::ffi::OsString::from(format!(".cg_dacl_probe_{}_{}", std::process::id(), seq));
+            let cand =
+                std::ffi::OsString::from(format!(".cg_dacl_probe_{}_{}", std::process::id(), seq));
             match nt_create_rel_full(
                 parent_handle,
                 &cand,
@@ -1515,7 +1573,10 @@ mod win_rel {
             }
         }
         let probe_f = probe_opt.with_context(|| {
-            format!("failed allocating DACL inheritance probe for '{}'", rel_display)
+            format!(
+                "failed allocating DACL inheritance probe for '{}'",
+                rel_display
+            )
         })?;
         let expected_dacl = capture_handle_dacl(&probe_f, rel_display)?;
         drop(probe_f);
@@ -1543,9 +1604,8 @@ mod win_rel {
             )
         } == 0
         {
-            return Err(std::io::Error::last_os_error()).with_context(|| {
-                format!("failed initializing empty ACL for '{}'", rel_display)
-            });
+            return Err(std::io::Error::last_os_error())
+                .with_context(|| format!("failed initializing empty ACL for '{}'", rel_display));
         }
         let rc = unsafe {
             SetSecurityInfo(
@@ -1579,10 +1639,16 @@ mod win_rel {
                 .iter()
                 .any(|&u| u == 0 || u == b'\\' as u16 || u == b'/' as u16 || u == b':' as u16)
         {
-            bail!("security: rejected invalid Windows path component '{}'", name.to_string_lossy());
+            bail!(
+                "security: rejected invalid Windows path component '{}'",
+                name.to_string_lossy()
+            );
         }
         if units.len() * 2 > u16::MAX as usize {
-            bail!("path component '{}' exceeds Windows limit", name.to_string_lossy());
+            bail!(
+                "path component '{}' exceeds Windows limit",
+                name.to_string_lossy()
+            );
         }
         Ok(units)
     }
@@ -1591,7 +1657,8 @@ mod win_rel {
         let mut info = std::mem::MaybeUninit::<ByHandleFileInformation>::zeroed();
         let ok = unsafe { GetFileInformationByHandle(file.as_raw_handle(), info.as_mut_ptr()) };
         if ok == 0 {
-            return Err(std::io::Error::last_os_error()).context("GetFileInformationByHandle failed");
+            return Err(std::io::Error::last_os_error())
+                .context("GetFileInformationByHandle failed");
         }
         let info = unsafe { info.assume_init() };
         let file_id = (
@@ -1619,9 +1686,14 @@ mod win_rel {
     pub fn open_root_dir(dest_root: &Path) -> Result<File> {
         use std::os::windows::ffi::{OsStrExt, OsStringExt};
 
-        let target_path: std::path::PathBuf = if matches!(dest_root.components().next_back(), Some(std::path::Component::Normal(_))) {
+        let target_path: std::path::PathBuf = if matches!(
+            dest_root.components().next_back(),
+            Some(std::path::Component::Normal(_))
+        ) {
             let mut wide: Vec<u16> = dest_root.as_os_str().encode_wide().collect();
-            while wide.len() > 1 && (wide[wide.len() - 1] == b'\\' as u16 || wide[wide.len() - 1] == b'/' as u16) {
+            while wide.len() > 1
+                && (wide[wide.len() - 1] == b'\\' as u16 || wide[wide.len() - 1] == b'/' as u16)
+            {
                 if wide.len() == 3 && wide[1] == b':' as u16 {
                     break;
                 }
@@ -1633,7 +1705,11 @@ mod win_rel {
         };
         let f = std::fs::OpenOptions::new()
             .access_mode(
-                FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | SYNCHRONIZE,
+                FILE_LIST_DIRECTORY
+                    | FILE_TRAVERSE
+                    | FILE_ADD_FILE
+                    | FILE_ADD_SUBDIRECTORY
+                    | SYNCHRONIZE,
             )
             .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
             .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
@@ -1641,7 +1717,10 @@ mod win_rel {
             .with_context(|| format!("failed opening extract root {}", dest_root.display()))?;
         let (attrs, _) = handle_info(&f)?;
         if (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
-            bail!("security: refused reparse point root '{}'", dest_root.display());
+            bail!(
+                "security: refused reparse point root '{}'",
+                dest_root.display()
+            );
         }
         if (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0 {
             bail!("extract root '{}' is not a directory", dest_root.display());
@@ -1726,25 +1805,60 @@ mod win_rel {
         open_dir_comp_nofollow_track(parent, name, create).map(|(f, _)| f)
     }
 
-    pub fn open_dir_comp_nofollow_track(parent: &File, name: &OsStr, create: bool) -> Result<(File, bool)> {
-        let access =
-            FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | FILE_READ_ATTRIBUTES | SYNCHRONIZE;
+    pub fn open_dir_comp_nofollow_track(
+        parent: &File,
+        name: &OsStr,
+        create: bool,
+    ) -> Result<(File, bool)> {
+        let access = FILE_LIST_DIRECTORY
+            | FILE_TRAVERSE
+            | FILE_ADD_FILE
+            | FILE_ADD_SUBDIRECTORY
+            | FILE_READ_ATTRIBUTES
+            | SYNCHRONIZE;
         let opts = FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT;
         let (f, created_new) = if create {
-            match nt_create_rel(parent, name, access, FILE_ATTRIBUTE_DIRECTORY, FILE_CREATE, opts) {
+            match nt_create_rel(
+                parent,
+                name,
+                access,
+                FILE_ATTRIBUTE_DIRECTORY,
+                FILE_CREATE,
+                opts,
+            ) {
                 Ok(f) => (f, true),
                 Err((status, _)) if status == STATUS_OBJECT_NAME_COLLISION => {
-                    let f = nt_create_rel(parent, name, access, FILE_ATTRIBUTE_DIRECTORY, FILE_OPEN, opts)
-                        .map_err(|(_, e)| e)
-                        .with_context(|| format!("failed opening directory '{}'", name.to_string_lossy()))?;
+                    let f = nt_create_rel(
+                        parent,
+                        name,
+                        access,
+                        FILE_ATTRIBUTE_DIRECTORY,
+                        FILE_OPEN,
+                        opts,
+                    )
+                    .map_err(|(_, e)| e)
+                    .with_context(|| {
+                        format!("failed opening directory '{}'", name.to_string_lossy())
+                    })?;
                     (f, false)
                 }
-                Err((_, e)) => return Err(e).with_context(|| format!("failed creating directory '{}'", name.to_string_lossy())),
+                Err((_, e)) => {
+                    return Err(e).with_context(|| {
+                        format!("failed creating directory '{}'", name.to_string_lossy())
+                    });
+                }
             }
         } else {
-            let f = nt_create_rel(parent, name, access, FILE_ATTRIBUTE_DIRECTORY, FILE_OPEN, opts)
-                .map_err(|(_, e)| e)
-                .with_context(|| format!("failed opening directory '{}'", name.to_string_lossy()))?;
+            let f = nt_create_rel(
+                parent,
+                name,
+                access,
+                FILE_ATTRIBUTE_DIRECTORY,
+                FILE_OPEN,
+                opts,
+            )
+            .map_err(|(_, e)| e)
+            .with_context(|| format!("failed opening directory '{}'", name.to_string_lossy()))?;
             (f, false)
         };
         let (attrs, _) = handle_info(&f)?;
@@ -1758,7 +1872,10 @@ mod win_rel {
             );
         }
         if (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0 {
-            bail!("expected directory at '{}' during unpack", name.to_string_lossy());
+            bail!(
+                "expected directory at '{}' during unpack",
+                name.to_string_lossy()
+            );
         }
         Ok((f, created_new))
     }
@@ -1768,11 +1885,15 @@ mod win_rel {
         comps: &[std::ffi::OsString],
         expected_id: (u64, u64),
     ) {
-        let Some((last, parents)) = comps.split_last() else { return; };
+        let Some((last, parents)) = comps.split_last() else {
+            return;
+        };
         let mut cur: Option<File> = None;
         for dir_comp in parents {
             let parent_ref = cur.as_ref().unwrap_or(root);
-            let Ok(next) = open_dir_comp_nofollow(parent_ref, dir_comp, false) else { return; };
+            let Ok(next) = open_dir_comp_nofollow(parent_ref, dir_comp, false) else {
+                return;
+            };
             cur = Some(next);
         }
         let parent_ref = cur.as_ref().unwrap_or(root);
@@ -1816,11 +1937,15 @@ mod win_rel {
         comps: &[std::ffi::OsString],
         expected_id: (u64, u64),
     ) {
-        let Some((last, parents)) = comps.split_last() else { return; };
+        let Some((last, parents)) = comps.split_last() else {
+            return;
+        };
         let mut cur: Option<File> = None;
         for dir_comp in parents {
             let parent_ref = cur.as_ref().unwrap_or(root);
-            let Ok(next) = open_dir_comp_nofollow(parent_ref, dir_comp, false) else { return; };
+            let Ok(next) = open_dir_comp_nofollow(parent_ref, dir_comp, false) else {
+                return;
+            };
             cur = Some(next);
         }
         let parent_ref = cur.as_ref().unwrap_or(root);
@@ -1846,7 +1971,10 @@ mod win_rel {
     fn verify_regular_handle(f: &File, rel_display: &str) -> Result<(u64, u64)> {
         let (attrs, fid) = handle_info(f)?;
         if (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
-            bail!("security: refused reparse point target '{}' during unpack", rel_display);
+            bail!(
+                "security: refused reparse point target '{}' during unpack",
+                rel_display
+            );
         }
         if (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0 {
             bail!("security: target '{}' is not a regular file", rel_display);
@@ -1906,7 +2034,10 @@ mod win_rel {
         };
         if ok == 0 {
             return Err(std::io::Error::last_os_error()).with_context(|| {
-                format!("failed replacing target '{}'", target_name.to_string_lossy())
+                format!(
+                    "failed replacing target '{}'",
+                    target_name.to_string_lossy()
+                )
             });
         }
         Ok(())
@@ -1927,7 +2058,12 @@ mod win_rel {
             match nt_create_rel_full(
                 parent_dir,
                 OsStr::new(&cand),
-                FILE_GENERIC_WRITE | FILE_READ_ATTRIBUTES | READ_CONTROL | WRITE_DAC | DELETE | SYNCHRONIZE,
+                FILE_GENERIC_WRITE
+                    | FILE_READ_ATTRIBUTES
+                    | READ_CONTROL
+                    | WRITE_DAC
+                    | DELETE
+                    | SYNCHRONIZE,
                 FILE_ATTRIBUTE_NORMAL,
                 FILE_SHARE_READ | FILE_SHARE_WRITE,
                 FILE_CREATE,
@@ -1939,7 +2075,8 @@ mod win_rel {
                 }
                 Err((status, _)) if status == STATUS_OBJECT_NAME_COLLISION => continue,
                 Err((_, e)) => {
-                    return Err(e).with_context(|| format!("failed staging file for {}", rel_display));
+                    return Err(e)
+                        .with_context(|| format!("failed staging file for {}", rel_display));
                 }
             }
         }
@@ -1967,7 +2104,10 @@ mod win_rel {
             if let Some(seen) = seen_inodes
                 && seen.contains(&existing_id)
             {
-                bail!("security: duplicate destination alias '{}' during unpack", rel_display);
+                bail!(
+                    "security: duplicate destination alias '{}' during unpack",
+                    rel_display
+                );
             }
             // Verify upfront that we can inspect destination DACL; keep staged file writable during
             // decoding (including ReopenComps) and apply & verify the destination DACL right before commit.
@@ -2073,7 +2213,9 @@ mod win_rel {
         ) -> Result<WinResolvedDir<'a>> {
             match parent {
                 WinCommitParentDir::Root => Ok(WinResolvedDir::Borrowed(root)),
-                WinCommitParentDir::Cached { file, .. } => Ok(WinResolvedDir::Borrowed(file.as_ref())),
+                WinCommitParentDir::Cached { file, .. } => {
+                    Ok(WinResolvedDir::Borrowed(file.as_ref()))
+                }
                 WinCommitParentDir::Reopen {
                     parent_comps,
                     expected_dir_id,
@@ -2093,269 +2235,291 @@ mod win_rel {
         static WIN_BAK_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let opts = FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT;
         if !*members_published {
-        // Reserve slots for on-demand Reopen parent + active file handles so retained handles stay strictly within fd_budget.
-        let dir_cache_cap = fd_budget.max(4).saturating_sub(3);
-        type WinDirHandleCache = HashMap<Vec<std::ffi::OsString>, (Arc<File>, (u64, u64))>;
-        let mut dir_cache: WinDirHandleCache = HashMap::new();
-        let mut published: Vec<WinPublishedEntry> = Vec::with_capacity(staged_list.len());
+            // Reserve slots for on-demand Reopen parent + active file handles so retained handles stay strictly within fd_budget.
+            let dir_cache_cap = fd_budget.max(4).saturating_sub(3);
+            type WinDirHandleCache = HashMap<Vec<std::ffi::OsString>, (Arc<File>, (u64, u64))>;
+            let mut dir_cache: WinDirHandleCache = HashMap::new();
+            let mut published: Vec<WinPublishedEntry> = Vec::with_capacity(staged_list.len());
 
-        let commit_res: Result<()> = (|| {
-            for staged in staged_list.iter() {
-                if staged.published {
-                    continue;
-                }
-                let (target_name, parents) = staged
-                    .target_comps
-                    .split_last()
-                    .context("invalid staged target path")?;
-                let (tmp_name, _) = staged
-                    .tmp_comps
-                    .split_last()
-                    .context("invalid staged temp path")?;
-                let (parent_dir, active_parent) = if parents.is_empty() {
-                    (WinCommitParentDir::Root, WinResolvedDir::Borrowed(root))
-                } else {
-                    let parent_key = parents.to_vec();
-                    if let Some((cached, dir_id)) = dir_cache.get(&parent_key) {
-                        let pd = WinCommitParentDir::Cached {
-                            file: cached.clone(),
-                            parent_comps: parent_key,
-                            dir_id: *dir_id,
-                        };
-                        let active = WinResolvedDir::Borrowed(cached.as_ref());
-                        (pd, active)
-                    } else {
-                        let mut cur_dir: Option<File> = None;
-                        for dir_comp in parents {
-                            let parent_ref = cur_dir.as_ref().unwrap_or(root);
-                            let (d, _) = open_dir_comp_nofollow_track(parent_ref, dir_comp, false)?;
-                            cur_dir = Some(d);
-                        }
-                        let dir_f = cur_dir.unwrap();
-                        let (_, dir_id) = handle_info(&dir_f)?;
-                        if dir_cache.len() < dir_cache_cap {
-                            let arc_dir = Arc::new(dir_f);
-                            dir_cache.insert(parent_key.clone(), (arc_dir.clone(), dir_id));
-                            let pd = WinCommitParentDir::Cached {
-                                file: arc_dir,
-                                parent_comps: parent_key.clone(),
-                                dir_id,
-                            };
-                            let active = WinResolvedDir::Borrowed(dir_cache.get(&parent_key).unwrap().0.as_ref());
-                            (pd, active)
-                        } else {
-                            let pd = WinCommitParentDir::Reopen {
-                                parent_comps: parent_key,
-                                expected_dir_id: dir_id,
-                            };
-                            (pd, WinResolvedDir::Owned(dir_f))
-                        }
-                    }
-                };
-                let parent_handle = active_parent.as_file();
-
-                match staged.kind {
-                    super::StagedKind::NewMember { .. } => {
-                        let tmp_f = nt_create_rel_full(
-                            parent_handle,
-                            tmp_name,
-                            DELETE | FILE_WRITE_DATA | FILE_READ_ATTRIBUTES | READ_CONTROL | WRITE_DAC | SYNCHRONIZE,
-                            FILE_ATTRIBUTE_NORMAL,
-                            0,
-                            FILE_OPEN,
-                            opts,
-                            std::ptr::null(),
-                        )
-                        .map_err(|(_, e)| e)
-                        .with_context(|| format!("failed opening staged new file for '{}'", staged.rel_display))?;
-                        let tmp_id = verify_regular_handle(&tmp_f, &staged.rel_display)?;
-                        if tmp_id != staged.staged_file_id {
-                            bail!(
-                                "security: staged file for '{}' changed before commit",
-                                staged.rel_display
-                            );
-                        }
-                        // Install and verify the actual parent-inherited DACL (never a null DACL!)
-                        // while the exclusive handle still protects `tmp_f`, before durable flush and publication.
-                        install_and_verify_inherited_dacl(parent_handle, &tmp_f, &staged.rel_display)?;
-                        if unsafe { FlushFileBuffers(tmp_f.as_raw_handle()) } == 0 {
-                            return Err(std::io::Error::last_os_error()).with_context(|| {
-                                format!("failed flushing staged file '{}'", staged.rel_display)
-                            });
-                        }
-                        // Atomic no-replace rename: fails if an entry appeared at `target_name`.
-                        rename_handle_relative(&tmp_f, parent_handle, target_name, false).with_context(|| {
-                            format!("failed publishing new member '{}' without replacing existing entry", staged.rel_display)
-                        })?;
-                        drop(tmp_f);
-                        drop(active_parent);
-                        published.push(WinPublishedEntry {
-                            parent_dir,
-                            target_name: target_name.clone(),
-                            tmp_name: tmp_name.clone(),
-                            staged_file_id: staged.staged_file_id,
-                            orig_backup: None,
-                            rel_display: staged.rel_display.clone(),
-                        });
-                    }
-                    super::StagedKind::Overwrite { expected_dest_id, .. } => {
-                        // Open destination WITHOUT FILE_SHARE_DELETE or FILE_SHARE_WRITE so no other process
-                        // can rename, replace, or unlink the verified target while we verify and swap it.
-                        let cur_dest = nt_create_rel_full(
-                            parent_handle,
-                            target_name,
-                            DELETE | FILE_READ_ATTRIBUTES | READ_CONTROL | SYNCHRONIZE,
-                            FILE_ATTRIBUTE_NORMAL,
-                            FILE_SHARE_READ,
-                            FILE_OPEN,
-                            opts,
-                            std::ptr::null(),
-                        )
-                        .map_err(|(_, e)| e)
-                        .with_context(|| format!("failed locking target '{}' for commit", staged.rel_display))?;
-                        let cur_id = verify_regular_handle(&cur_dest, &staged.rel_display)?;
-                        if cur_id != expected_dest_id {
-                            bail!(
-                                "security: destination '{}' changed before overwrite commit",
-                                staged.rel_display
-                            );
-                        }
-                        let dest_dacl = capture_handle_dacl(&cur_dest, &staged.rel_display)?;
-
-                        // Open staged file exclusively, verify identity, preserve & verify destination owner SID + DACL,
-                        // and flush staged file buffers durably before moving original aside and publishing.
-                        let tmp_f = nt_create_rel_full(
-                            parent_handle,
-                            tmp_name,
-                            DELETE
-                                | FILE_WRITE_DATA
-                                | FILE_READ_ATTRIBUTES
-                                | READ_CONTROL
-                                | WRITE_DAC
-                                | WRITE_OWNER
-                                | SYNCHRONIZE,
-                            FILE_ATTRIBUTE_NORMAL,
-                            0,
-                            FILE_OPEN,
-                            opts,
-                            std::ptr::null(),
-                        )
-                        .map_err(|(_, e)| e)
-                        .with_context(|| format!("failed opening staged replacement for '{}'", staged.rel_display))?;
-                        let tmp_id = verify_regular_handle(&tmp_f, &staged.rel_display)?;
-                        if tmp_id != staged.staged_file_id {
-                            bail!(
-                                "security: staged file for '{}' changed before overwrite commit",
-                                staged.rel_display
-                            );
-                        }
-                        apply_and_verify_dacl(&tmp_f, &dest_dacl, &staged.rel_display, true)?;
-                        if unsafe { FlushFileBuffers(tmp_f.as_raw_handle()) } == 0 {
-                            return Err(std::io::Error::last_os_error()).with_context(|| {
-                                format!("failed flushing staged replacement for '{}'", staged.rel_display)
-                            });
-                        }
-
-                        // Move the verified original aside via its locked handle to a unique sibling backup name.
-                        let mut moved_bak_name: Option<String> = None;
-                        for _ in 0..32 {
-                            let seq = WIN_BAK_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                            let cand = format!(".cg_unpack_bak_{}_{}", std::process::id(), seq);
-                            if rename_handle_relative(&cur_dest, parent_handle, OsStr::new(&cand), false).is_ok() {
-                                moved_bak_name = Some(cand);
-                                break;
-                            }
-                        }
-                        let Some(bak_name) = moved_bak_name else {
-                            bail!(
-                                "failed preserving original '{}' aside for atomic commit",
-                                staged.rel_display
-                            );
-                        };
-
-                        // Conditional non-replacing publication: fails atomically if another entry appeared at target_name!
-                        if let Err(e) = rename_handle_relative(&tmp_f, parent_handle, target_name, false) {
-                            if let Err(restore_err) = rename_handle_relative(&cur_dest, parent_handle, target_name, false) {
-                                return Err(e).with_context(|| {
-                                    format!(
-                                        "security: destination '{}' changed during conditional publish; non-replacing restore failed ({:#}); original file remains preserved under sibling backup '{}'",
-                                        staged.rel_display, restore_err, bak_name
-                                    )
-                                });
-                            }
-                            return Err(e).with_context(|| {
-                                format!(
-                                    "security: destination '{}' changed during conditional publish",
-                                    staged.rel_display
-                                )
-                            });
-                        }
-
-                        drop(tmp_f);
-                        drop(cur_dest);
-                        drop(active_parent);
-                        published.push(WinPublishedEntry {
-                            parent_dir,
-                            target_name: target_name.clone(),
-                            tmp_name: tmp_name.clone(),
-                            staged_file_id: staged.staged_file_id,
-                            orig_backup: Some((bak_name, expected_dest_id)),
-                            rel_display: staged.rel_display.clone(),
-                        });
-                    }
-                }
-            }
-            Ok(())
-        })();
-
-        if let Err(e) = commit_res {
-            let mut rollback_issues = Vec::new();
-            for bak in published.into_iter().rev() {
-                let parent_res = resolve_win_commit_dir(root, &bak.parent_dir, &bak.rel_display);
-                match parent_res {
-                    Err(dir_err) => {
-                        if let Some((ref bak_name, _)) = bak.orig_backup {
-                            rollback_issues.push(format!(
-                                "'{}' parent dir unavailable for rollback ({:#}); original preserved at sibling backup '{}'",
-                                bak.rel_display, dir_err, bak_name
-                            ));
-                        } else {
-                            rollback_issues.push(format!(
-                                "new member '{}' remains published at its final path (parent dir unavailable for rollback: {:#})",
-                                bak.rel_display, dir_err
-                            ));
-                        }
+            let commit_res: Result<()> = (|| {
+                for staged in staged_list.iter() {
+                    if staged.published {
                         continue;
                     }
-                    Ok(parent_resolved) => {
-                        let parent_h = parent_resolved.as_file();
-                        let return_res: Result<()> = (|| {
-                            let pub_f = nt_create_rel_full(
-                                parent_h,
-                                &bak.target_name,
-                                DELETE | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+                    let (target_name, parents) = staged
+                        .target_comps
+                        .split_last()
+                        .context("invalid staged target path")?;
+                    let (tmp_name, _) = staged
+                        .tmp_comps
+                        .split_last()
+                        .context("invalid staged temp path")?;
+                    let (parent_dir, active_parent) = if parents.is_empty() {
+                        (WinCommitParentDir::Root, WinResolvedDir::Borrowed(root))
+                    } else {
+                        let parent_key = parents.to_vec();
+                        if let Some((cached, dir_id)) = dir_cache.get(&parent_key) {
+                            let pd = WinCommitParentDir::Cached {
+                                file: cached.clone(),
+                                parent_comps: parent_key,
+                                dir_id: *dir_id,
+                            };
+                            let active = WinResolvedDir::Borrowed(cached.as_ref());
+                            (pd, active)
+                        } else {
+                            let mut cur_dir: Option<File> = None;
+                            for dir_comp in parents {
+                                let parent_ref = cur_dir.as_ref().unwrap_or(root);
+                                let (d, _) =
+                                    open_dir_comp_nofollow_track(parent_ref, dir_comp, false)?;
+                                cur_dir = Some(d);
+                            }
+                            let dir_f = cur_dir.unwrap();
+                            let (_, dir_id) = handle_info(&dir_f)?;
+                            if dir_cache.len() < dir_cache_cap {
+                                let arc_dir = Arc::new(dir_f);
+                                dir_cache.insert(parent_key.clone(), (arc_dir.clone(), dir_id));
+                                let pd = WinCommitParentDir::Cached {
+                                    file: arc_dir,
+                                    parent_comps: parent_key.clone(),
+                                    dir_id,
+                                };
+                                let active = WinResolvedDir::Borrowed(
+                                    dir_cache.get(&parent_key).unwrap().0.as_ref(),
+                                );
+                                (pd, active)
+                            } else {
+                                let pd = WinCommitParentDir::Reopen {
+                                    parent_comps: parent_key,
+                                    expected_dir_id: dir_id,
+                                };
+                                (pd, WinResolvedDir::Owned(dir_f))
+                            }
+                        }
+                    };
+                    let parent_handle = active_parent.as_file();
+
+                    match staged.kind {
+                        super::StagedKind::NewMember { .. } => {
+                            let tmp_f = nt_create_rel_full(
+                                parent_handle,
+                                tmp_name,
+                                DELETE
+                                    | FILE_WRITE_DATA
+                                    | FILE_READ_ATTRIBUTES
+                                    | READ_CONTROL
+                                    | WRITE_DAC
+                                    | SYNCHRONIZE,
+                                FILE_ATTRIBUTE_NORMAL,
+                                0,
+                                FILE_OPEN,
+                                opts,
+                                std::ptr::null(),
+                            )
+                            .map_err(|(_, e)| e)
+                            .with_context(|| {
+                                format!(
+                                    "failed opening staged new file for '{}'",
+                                    staged.rel_display
+                                )
+                            })?;
+                            let tmp_id = verify_regular_handle(&tmp_f, &staged.rel_display)?;
+                            if tmp_id != staged.staged_file_id {
+                                bail!(
+                                    "security: staged file for '{}' changed before commit",
+                                    staged.rel_display
+                                );
+                            }
+                            // Install and verify the actual parent-inherited DACL (never a null DACL!)
+                            // while the exclusive handle still protects `tmp_f`, before durable flush and publication.
+                            install_and_verify_inherited_dacl(
+                                parent_handle,
+                                &tmp_f,
+                                &staged.rel_display,
+                            )?;
+                            if unsafe { FlushFileBuffers(tmp_f.as_raw_handle()) } == 0 {
+                                return Err(std::io::Error::last_os_error()).with_context(|| {
+                                    format!("failed flushing staged file '{}'", staged.rel_display)
+                                });
+                            }
+                            // Atomic no-replace rename: fails if an entry appeared at `target_name`.
+                            rename_handle_relative(&tmp_f, parent_handle, target_name, false).with_context(|| {
+                            format!("failed publishing new member '{}' without replacing existing entry", staged.rel_display)
+                        })?;
+                            drop(tmp_f);
+                            drop(active_parent);
+                            published.push(WinPublishedEntry {
+                                parent_dir,
+                                target_name: target_name.clone(),
+                                tmp_name: tmp_name.clone(),
+                                staged_file_id: staged.staged_file_id,
+                                orig_backup: None,
+                                rel_display: staged.rel_display.clone(),
+                            });
+                        }
+                        super::StagedKind::Overwrite {
+                            expected_dest_id, ..
+                        } => {
+                            // Open destination WITHOUT FILE_SHARE_DELETE or FILE_SHARE_WRITE so no other process
+                            // can rename, replace, or unlink the verified target while we verify and swap it.
+                            let cur_dest = nt_create_rel_full(
+                                parent_handle,
+                                target_name,
+                                DELETE | FILE_READ_ATTRIBUTES | READ_CONTROL | SYNCHRONIZE,
                                 FILE_ATTRIBUTE_NORMAL,
                                 FILE_SHARE_READ,
                                 FILE_OPEN,
                                 opts,
                                 std::ptr::null(),
                             )
-                            .map_err(|(_, oe)| oe)
-                            .with_context(|| format!("failed reopening published '{}'", bak.rel_display))?;
-                            let pub_id = verify_regular_handle(&pub_f, &bak.rel_display)?;
-                            if pub_id != bak.staged_file_id {
-                                bail!("published target '{}' identity changed before rollback", bak.rel_display);
+                            .map_err(|(_, e)| e)
+                            .with_context(|| {
+                                format!("failed locking target '{}' for commit", staged.rel_display)
+                            })?;
+                            let cur_id = verify_regular_handle(&cur_dest, &staged.rel_display)?;
+                            if cur_id != expected_dest_id {
+                                bail!(
+                                    "security: destination '{}' changed before overwrite commit",
+                                    staged.rel_display
+                                );
                             }
-                            rename_handle_relative(&pub_f, parent_h, &bak.tmp_name, false).with_context(|| {
-                                format!("failed moving '{}' back to staging name", bak.rel_display)
-                            })
-                        })();
+                            let dest_dacl = capture_handle_dacl(&cur_dest, &staged.rel_display)?;
 
-                        if let Some((bak_name, expected_dest_id)) = bak.orig_backup {
-                            let restore_res: Result<()> = (|| {
-                                let orig_f = nt_create_rel_full(
+                            // Open staged file exclusively, verify identity, preserve & verify destination owner SID + DACL,
+                            // and flush staged file buffers durably before moving original aside and publishing.
+                            let tmp_f = nt_create_rel_full(
+                                parent_handle,
+                                tmp_name,
+                                DELETE
+                                    | FILE_WRITE_DATA
+                                    | FILE_READ_ATTRIBUTES
+                                    | READ_CONTROL
+                                    | WRITE_DAC
+                                    | WRITE_OWNER
+                                    | SYNCHRONIZE,
+                                FILE_ATTRIBUTE_NORMAL,
+                                0,
+                                FILE_OPEN,
+                                opts,
+                                std::ptr::null(),
+                            )
+                            .map_err(|(_, e)| e)
+                            .with_context(|| {
+                                format!(
+                                    "failed opening staged replacement for '{}'",
+                                    staged.rel_display
+                                )
+                            })?;
+                            let tmp_id = verify_regular_handle(&tmp_f, &staged.rel_display)?;
+                            if tmp_id != staged.staged_file_id {
+                                bail!(
+                                    "security: staged file for '{}' changed before overwrite commit",
+                                    staged.rel_display
+                                );
+                            }
+                            apply_and_verify_dacl(&tmp_f, &dest_dacl, &staged.rel_display, true)?;
+                            if unsafe { FlushFileBuffers(tmp_f.as_raw_handle()) } == 0 {
+                                return Err(std::io::Error::last_os_error()).with_context(|| {
+                                    format!(
+                                        "failed flushing staged replacement for '{}'",
+                                        staged.rel_display
+                                    )
+                                });
+                            }
+
+                            // Move the verified original aside via its locked handle to a unique sibling backup name.
+                            let mut moved_bak_name: Option<String> = None;
+                            for _ in 0..32 {
+                                let seq =
+                                    WIN_BAK_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                let cand = format!(".cg_unpack_bak_{}_{}", std::process::id(), seq);
+                                if rename_handle_relative(
+                                    &cur_dest,
+                                    parent_handle,
+                                    OsStr::new(&cand),
+                                    false,
+                                )
+                                .is_ok()
+                                {
+                                    moved_bak_name = Some(cand);
+                                    break;
+                                }
+                            }
+                            let Some(bak_name) = moved_bak_name else {
+                                bail!(
+                                    "failed preserving original '{}' aside for atomic commit",
+                                    staged.rel_display
+                                );
+                            };
+
+                            // Conditional non-replacing publication: fails atomically if another entry appeared at target_name!
+                            if let Err(e) =
+                                rename_handle_relative(&tmp_f, parent_handle, target_name, false)
+                            {
+                                if let Err(restore_err) = rename_handle_relative(
+                                    &cur_dest,
+                                    parent_handle,
+                                    target_name,
+                                    false,
+                                ) {
+                                    return Err(e).with_context(|| {
+                                    format!(
+                                        "security: destination '{}' changed during conditional publish; non-replacing restore failed ({:#}); original file remains preserved under sibling backup '{}'",
+                                        staged.rel_display, restore_err, bak_name
+                                    )
+                                });
+                                }
+                                return Err(e).with_context(|| {
+                                format!(
+                                    "security: destination '{}' changed during conditional publish",
+                                    staged.rel_display
+                                )
+                            });
+                            }
+
+                            drop(tmp_f);
+                            drop(cur_dest);
+                            drop(active_parent);
+                            published.push(WinPublishedEntry {
+                                parent_dir,
+                                target_name: target_name.clone(),
+                                tmp_name: tmp_name.clone(),
+                                staged_file_id: staged.staged_file_id,
+                                orig_backup: Some((bak_name, expected_dest_id)),
+                                rel_display: staged.rel_display.clone(),
+                            });
+                        }
+                    }
+                }
+                Ok(())
+            })();
+
+            if let Err(e) = commit_res {
+                let mut rollback_issues = Vec::new();
+                for bak in published.into_iter().rev() {
+                    let parent_res =
+                        resolve_win_commit_dir(root, &bak.parent_dir, &bak.rel_display);
+                    match parent_res {
+                        Err(dir_err) => {
+                            if let Some((ref bak_name, _)) = bak.orig_backup {
+                                rollback_issues.push(format!(
+                                "'{}' parent dir unavailable for rollback ({:#}); original preserved at sibling backup '{}'",
+                                bak.rel_display, dir_err, bak_name
+                            ));
+                            } else {
+                                rollback_issues.push(format!(
+                                "new member '{}' remains published at its final path (parent dir unavailable for rollback: {:#})",
+                                bak.rel_display, dir_err
+                            ));
+                            }
+                            continue;
+                        }
+                        Ok(parent_resolved) => {
+                            let parent_h = parent_resolved.as_file();
+                            let return_res: Result<()> = (|| {
+                                let pub_f = nt_create_rel_full(
                                     parent_h,
-                                    OsStr::new(&bak_name),
+                                    &bak.target_name,
                                     DELETE | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
                                     FILE_ATTRIBUTE_NORMAL,
                                     FILE_SHARE_READ,
@@ -2364,55 +2528,94 @@ mod win_rel {
                                     std::ptr::null(),
                                 )
                                 .map_err(|(_, oe)| oe)
-                                .with_context(|| format!("failed reopening backup '{}'", bak_name))?;
-                                let orig_id = verify_regular_handle(&orig_f, &bak.rel_display)?;
-                                if orig_id != expected_dest_id {
-                                    bail!("backup '{}' identity mismatch", bak_name);
+                                .with_context(|| {
+                                    format!("failed reopening published '{}'", bak.rel_display)
+                                })?;
+                                let pub_id = verify_regular_handle(&pub_f, &bak.rel_display)?;
+                                if pub_id != bak.staged_file_id {
+                                    bail!(
+                                        "published target '{}' identity changed before rollback",
+                                        bak.rel_display
+                                    );
                                 }
-                                rename_handle_relative(&orig_f, parent_h, &bak.target_name, false)
+                                rename_handle_relative(&pub_f, parent_h, &bak.tmp_name, false)
+                                    .with_context(|| {
+                                        format!(
+                                            "failed moving '{}' back to staging name",
+                                            bak.rel_display
+                                        )
+                                    })
                             })();
-                            if let Err(restore_err) = restore_res {
+
+                            if let Some((bak_name, expected_dest_id)) = bak.orig_backup {
+                                let restore_res: Result<()> = (|| {
+                                    let orig_f = nt_create_rel_full(
+                                        parent_h,
+                                        OsStr::new(&bak_name),
+                                        DELETE | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+                                        FILE_ATTRIBUTE_NORMAL,
+                                        FILE_SHARE_READ,
+                                        FILE_OPEN,
+                                        opts,
+                                        std::ptr::null(),
+                                    )
+                                    .map_err(|(_, oe)| oe)
+                                    .with_context(|| {
+                                        format!("failed reopening backup '{}'", bak_name)
+                                    })?;
+                                    let orig_id = verify_regular_handle(&orig_f, &bak.rel_display)?;
+                                    if orig_id != expected_dest_id {
+                                        bail!("backup '{}' identity mismatch", bak_name);
+                                    }
+                                    rename_handle_relative(
+                                        &orig_f,
+                                        parent_h,
+                                        &bak.target_name,
+                                        false,
+                                    )
+                                })();
+                                if let Err(restore_err) = restore_res {
+                                    rollback_issues.push(format!(
+                                        "'{}' preserved at sibling backup '{}' ({:#})",
+                                        bak.rel_display, bak_name, restore_err
+                                    ));
+                                }
+                            } else if let Err(ret_err) = return_res {
                                 rollback_issues.push(format!(
-                                    "'{}' preserved at sibling backup '{}' ({:#})",
-                                    bak.rel_display, bak_name, restore_err
+                                    "new member '{}' remains published at its final path ({:#})",
+                                    bak.rel_display, ret_err
                                 ));
                             }
-                        } else if let Err(ret_err) = return_res {
-                            rollback_issues.push(format!(
-                                "new member '{}' remains published at its final path ({:#})",
-                                bak.rel_display, ret_err
-                            ));
                         }
                     }
                 }
+                if !rollback_issues.is_empty() {
+                    return Err(e).with_context(|| {
+                        format!(
+                            "rollback left unresolved entry state: {}",
+                            rollback_issues.join("; ")
+                        )
+                    });
+                }
+                return Err(e);
             }
-            if !rollback_issues.is_empty() {
-                return Err(e).with_context(|| {
-                    format!(
-                        "rollback left unresolved entry state: {}",
-                        rollback_issues.join("; ")
-                    )
-                });
-            }
-            return Err(e);
-        }
 
-        for staged in staged_list.iter_mut() {
-            staged.published = true;
-        }
-        *members_published = true;
-        for bak in published {
-            if let Some((bak_name, expected_dest_id)) = bak.orig_backup {
-                let (parent_comps, expected_dir_id) = bak.parent_dir.into_backup_target();
-                pending_backups.push(PendingWinBackup {
-                    parent_comps,
-                    expected_dir_id,
-                    bak_name,
-                    expected_dest_id,
-                    rel_display: bak.rel_display,
-                });
+            for staged in staged_list.iter_mut() {
+                staged.published = true;
             }
-        }
+            *members_published = true;
+            for bak in published {
+                if let Some((bak_name, expected_dest_id)) = bak.orig_backup {
+                    let (parent_comps, expected_dir_id) = bak.parent_dir.into_backup_target();
+                    pending_backups.push(PendingWinBackup {
+                        parent_comps,
+                        expected_dir_id,
+                        bak_name,
+                        expected_dest_id,
+                        rel_display: bak.rel_display,
+                    });
+                }
+            }
         } // end if !*members_published
 
         let mut remaining: Vec<PendingWinBackup> = Vec::new();
@@ -2502,7 +2705,10 @@ mod win_rel {
         mut created_new_dirs: Option<&mut super::TrackedDirs>,
     ) -> Result<super::OpenedUnpackFile> {
         if comps.is_empty() {
-            bail!("security: rejected empty archive file path '{}'", rel_display);
+            bail!(
+                "security: rejected empty archive file path '{}'",
+                rel_display
+            );
         }
         let mut cur_dir: Option<File> = None;
         let mut parent_node_idx: Option<usize> = None;
@@ -2551,7 +2757,10 @@ mod win_rel {
                     let (attrs, _) = handle_info(&existing)?;
                     drop(existing);
                     if (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
-                        bail!("security: refused reparse point target '{}' during unpack", rel_display);
+                        bail!(
+                            "security: refused reparse point target '{}' during unpack",
+                            rel_display
+                        );
                     }
                     if !allow_overwrite {
                         bail!(
@@ -2567,10 +2776,17 @@ mod win_rel {
                     )?;
                     (
                         tmp_f,
-                        Some((tmp_name, super::StagedKind::Overwrite { expected_dest_id: existing_id })),
+                        Some((
+                            tmp_name,
+                            super::StagedKind::Overwrite {
+                                expected_dest_id: existing_id,
+                            },
+                        )),
                     )
                 }
-                Err((_, e)) => return Err(e).with_context(|| format!("failed inspecting {}", rel_display)),
+                Err((_, e)) => {
+                    return Err(e).with_context(|| format!("failed inspecting {}", rel_display));
+                }
             }
         };
 
@@ -2588,13 +2804,19 @@ mod win_rel {
                 && !seen.insert(expected_dest_id)
             {
                 let _ = mark_delete_on_close(f.as_raw_handle());
-                bail!("security: duplicate destination alias '{}' during unpack", rel_display);
+                bail!(
+                    "security: duplicate destination alias '{}' during unpack",
+                    rel_display
+                );
             }
             if !seen.insert(fid) {
                 if staged_meta.is_some() {
                     let _ = mark_delete_on_close(f.as_raw_handle());
                 }
-                bail!("security: duplicate destination alias '{}' during unpack", rel_display);
+                bail!(
+                    "security: duplicate destination alias '{}' during unpack",
+                    rel_display
+                );
             }
         }
         let staged = staged_meta.map(|(tmp_name, kind)| {
@@ -2659,9 +2881,18 @@ mod win_rel {
             .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
             .custom_flags(WIN_FILE_FLAG_OPEN_REPARSE_POINT)
             .open(dst_path)
-            .with_context(|| format!("failed opening '{}' for identity-verified rollback", rel_display))?;
-        let (attrs, vol, hi, lo) = handle_identity_parts(&f)
-            .with_context(|| format!("failed querying identity of '{}' during rollback", rel_display))?;
+            .with_context(|| {
+                format!(
+                    "failed opening '{}' for identity-verified rollback",
+                    rel_display
+                )
+            })?;
+        let (attrs, vol, hi, lo) = handle_identity_parts(&f).with_context(|| {
+            format!(
+                "failed querying identity of '{}' during rollback",
+                rel_display
+            )
+        })?;
         if (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0
             || (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0
             || (vol, hi, lo) != expected_id
@@ -2697,7 +2928,13 @@ pub(crate) fn win_rename_verified_file_to_dir(
     target_name: &std::ffi::OsStr,
     rel_display: &str,
 ) -> Result<()> {
-    win_rel::rename_verified_file_to_dir(dst_path, expected_id, target_dir, target_name, rel_display)
+    win_rel::rename_verified_file_to_dir(
+        dst_path,
+        expected_id,
+        target_dir,
+        target_name,
+        rel_display,
+    )
 }
 
 #[cfg(windows)]
@@ -2720,7 +2957,11 @@ fn open_root_dir_nofollow(dest_root: &Path) -> Result<File> {
     }
 }
 
-fn open_dir_comp_nofollow_track(parent: &File, name: &std::ffi::OsStr, create: bool) -> Result<(File, bool)> {
+fn open_dir_comp_nofollow_track(
+    parent: &File,
+    name: &std::ffi::OsStr,
+    create: bool,
+) -> Result<(File, bool)> {
     #[cfg(unix)]
     {
         unix_open_dir_comp_nofollow_track(parent, name, create)
@@ -2822,10 +3063,7 @@ fn remove_created_ancestors_checked(ancestors: &[(PathBuf, (u64, u64))]) {
     }
 }
 
-fn create_dir_all_tracked(
-    path: &Path,
-    created: &mut Vec<(PathBuf, (u64, u64))>,
-) -> Result<()> {
+fn create_dir_all_tracked(path: &Path, created: &mut Vec<(PathBuf, (u64, u64))>) -> Result<()> {
     if path.as_os_str().is_empty() {
         return Ok(());
     }
@@ -2845,13 +3083,15 @@ fn create_dir_all_tracked(
             if path.is_dir() {
                 Ok(())
             } else {
-                Err(e).with_context(|| format!("failed creating parent directory {}", path.display()))
+                Err(e)
+                    .with_context(|| format!("failed creating parent directory {}", path.display()))
             }
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             let Some(p) = path.parent().filter(|p| !p.as_os_str().is_empty()) else {
-                return Err(e)
-                    .with_context(|| format!("failed creating parent directory {}", path.display()));
+                return Err(e).with_context(|| {
+                    format!("failed creating parent directory {}", path.display())
+                });
             };
             create_dir_all_tracked(p, created)?;
             match fs::create_dir(path) {
@@ -2866,12 +3106,17 @@ fn create_dir_all_tracked(
                     created.push((path.to_path_buf(), id));
                     Ok(())
                 }
-                Err(e2) if e2.kind() == std::io::ErrorKind::AlreadyExists && path.is_dir() => Ok(()),
-                Err(e2) => Err(e2)
-                    .with_context(|| format!("failed creating parent directory {}", path.display())),
+                Err(e2) if e2.kind() == std::io::ErrorKind::AlreadyExists && path.is_dir() => {
+                    Ok(())
+                }
+                Err(e2) => Err(e2).with_context(|| {
+                    format!("failed creating parent directory {}", path.display())
+                }),
             }
         }
-        Err(e) => Err(e).with_context(|| format!("failed creating parent directory {}", path.display())),
+        Err(e) => {
+            Err(e).with_context(|| format!("failed creating parent directory {}", path.display()))
+        }
     }
 }
 
@@ -2946,8 +3191,7 @@ fn unix_open_dir_pin_nofollow(dir_path: &Path) -> Result<File> {
     while end > 1 && raw_bytes[end - 1] == b'/' {
         end -= 1;
     }
-    let c_path = CString::new(&raw_bytes[..end])
-        .context("directory path contains NUL byte")?;
+    let c_path = CString::new(&raw_bytes[..end]).context("directory path contains NUL byte")?;
     let fd = unsafe {
         libc::open(
             c_path.as_ptr(),
@@ -2959,7 +3203,10 @@ fn unix_open_dir_pin_nofollow(dir_path: &Path) -> Result<File> {
     }
     let err = std::io::Error::last_os_error();
     if err.raw_os_error() == Some(libc::ELOOP) {
-        bail!("security: refused symlink directory '{}'", dir_path.display());
+        bail!(
+            "security: refused symlink directory '{}'",
+            dir_path.display()
+        );
     }
     #[cfg(target_os = "linux")]
     if err.raw_os_error() == Some(libc::EACCES) {
@@ -2974,7 +3221,10 @@ fn unix_open_dir_pin_nofollow(dir_path: &Path) -> Result<File> {
         }
         let opath_err = std::io::Error::last_os_error();
         if opath_err.raw_os_error() == Some(libc::ELOOP) {
-            bail!("security: refused symlink directory '{}'", dir_path.display());
+            bail!(
+                "security: refused symlink directory '{}'",
+                dir_path.display()
+            );
         }
         return Err(opath_err)
             .with_context(|| format!("failed pinning directory {}", dir_path.display()));
@@ -2993,8 +3243,7 @@ fn unix_open_root_dir_nofollow(dest_root: &Path) -> Result<File> {
     while end > 1 && raw_bytes[end - 1] == b'/' {
         end -= 1;
     }
-    let c_path = CString::new(&raw_bytes[..end])
-        .context("destination root contains NUL byte")?;
+    let c_path = CString::new(&raw_bytes[..end]).context("destination root contains NUL byte")?;
     let fd = unsafe {
         libc::open(
             c_path.as_ptr(),
@@ -3004,7 +3253,10 @@ fn unix_open_root_dir_nofollow(dest_root: &Path) -> Result<File> {
     if fd < 0 {
         let err = std::io::Error::last_os_error();
         if err.raw_os_error() == Some(libc::ELOOP) {
-            bail!("security: refused symlink extract root '{}'", dest_root.display());
+            bail!(
+                "security: refused symlink extract root '{}'",
+                dest_root.display()
+            );
         }
         return Err(err)
             .with_context(|| format!("failed opening extract root {}", dest_root.display()));
@@ -3038,13 +3290,15 @@ pub(crate) fn unix_open_newly_created_dir_0700(
             if err.raw_os_error() == Some(libc::ELOOP) {
                 bail!("security: refused symlink directory '{}'", display);
             }
-            return Err(err).with_context(|| format!("failed pinning newly created directory '{}'", display));
+            return Err(err)
+                .with_context(|| format!("failed pinning newly created directory '{}'", display));
         }
         let opath_f = unsafe { File::from_raw_fd(opath_fd) };
         let mut st: libc::stat = unsafe { std::mem::zeroed() };
         if unsafe { libc::fstat(opath_f.as_raw_fd(), &mut st) } != 0 {
-            return Err(std::io::Error::last_os_error())
-                .with_context(|| format!("failed inspecting newly created directory '{}'", display));
+            return Err(std::io::Error::last_os_error()).with_context(|| {
+                format!("failed inspecting newly created directory '{}'", display)
+            });
         }
         if (st.st_mode & libc::S_IFMT) != libc::S_IFDIR || st.st_uid != caller_uid {
             bail!(
@@ -3065,7 +3319,12 @@ pub(crate) fn unix_open_newly_created_dir_0700(
             if err.raw_os_error() == Some(libc::ENOENT) {
                 let mut cur_st: libc::stat = unsafe { std::mem::zeroed() };
                 if unsafe {
-                    libc::fstatat(parent_fd, c_name.as_ptr(), &mut cur_st, libc::AT_SYMLINK_NOFOLLOW)
+                    libc::fstatat(
+                        parent_fd,
+                        c_name.as_ptr(),
+                        &mut cur_st,
+                        libc::AT_SYMLINK_NOFOLLOW,
+                    )
                 } != 0
                     || (cur_st.st_mode & libc::S_IFMT) != libc::S_IFDIR
                     || (cur_st.st_dev as u64, cur_st.st_ino as u64) != expected_id
@@ -3110,9 +3369,8 @@ pub(crate) fn unix_open_newly_created_dir_0700(
             }
         };
         if rd_fd < 0 {
-            return Err(std::io::Error::last_os_error()).with_context(|| {
-                format!("failed opening newly created directory '{}'", display)
-            });
+            return Err(std::io::Error::last_os_error())
+                .with_context(|| format!("failed opening newly created directory '{}'", display));
         }
         let dir_f = unsafe { File::from_raw_fd(rd_fd) };
         let mut rd_st: libc::stat = unsafe { std::mem::zeroed() };
@@ -3125,7 +3383,10 @@ pub(crate) fn unix_open_newly_created_dir_0700(
             || (rd_st.st_dev as u64, rd_st.st_ino as u64) != expected_id
             || rd_st.st_uid != caller_uid
         {
-            bail!("security: newly created directory '{}' changed during open", display);
+            bail!(
+                "security: newly created directory '{}' changed during open",
+                display
+            );
         }
         if (rd_st.st_mode & 0o777) != 0o700 {
             bail!(
@@ -3139,7 +3400,9 @@ pub(crate) fn unix_open_newly_created_dir_0700(
 
     #[cfg(not(target_os = "linux"))]
     {
-        if unsafe { libc::fchmodat(parent_fd, c_name.as_ptr(), 0o700, libc::AT_SYMLINK_NOFOLLOW) } != 0 {
+        if unsafe { libc::fchmodat(parent_fd, c_name.as_ptr(), 0o700, libc::AT_SYMLINK_NOFOLLOW) }
+            != 0
+        {
             let err = std::io::Error::last_os_error();
             if err.raw_os_error() == Some(libc::ELOOP) {
                 bail!("security: refused symlink directory '{}'", display);
@@ -3163,9 +3426,8 @@ pub(crate) fn unix_open_newly_created_dir_0700(
             if err.raw_os_error() == Some(libc::ELOOP) {
                 bail!("security: refused symlink directory '{}'", display);
             }
-            return Err(err).with_context(|| {
-                format!("failed opening newly created directory '{}'", display)
-            });
+            return Err(err)
+                .with_context(|| format!("failed opening newly created directory '{}'", display));
         }
         let dir_f = unsafe { File::from_raw_fd(rd_fd) };
         let mut rd_st: libc::stat = unsafe { std::mem::zeroed() };
@@ -3213,14 +3475,20 @@ fn unix_restore_staging_0600_verified(
         };
         if opath_fd < 0 {
             return Err(std::io::Error::last_os_error()).with_context(|| {
-                format!("failed pinning rolled-back staged file for '{}'", rel_display)
+                format!(
+                    "failed pinning rolled-back staged file for '{}'",
+                    rel_display
+                )
             });
         }
         let opath_f = unsafe { File::from_raw_fd(opath_fd) };
         let mut st: libc::stat = unsafe { std::mem::zeroed() };
         if unsafe { libc::fstat(opath_f.as_raw_fd(), &mut st) } != 0 {
             return Err(std::io::Error::last_os_error()).with_context(|| {
-                format!("failed inspecting rolled-back staged file for '{}'", rel_display)
+                format!(
+                    "failed inspecting rolled-back staged file for '{}'",
+                    rel_display
+                )
             });
         }
         if (st.st_mode & libc::S_IFMT) != libc::S_IFREG
@@ -3240,7 +3508,12 @@ fn unix_restore_staging_0600_verified(
             if err.raw_os_error() == Some(libc::ENOENT) {
                 let mut cur_st: libc::stat = unsafe { std::mem::zeroed() };
                 if unsafe {
-                    libc::fstatat(dir_fd, tmp_cstr.as_ptr(), &mut cur_st, libc::AT_SYMLINK_NOFOLLOW)
+                    libc::fstatat(
+                        dir_fd,
+                        tmp_cstr.as_ptr(),
+                        &mut cur_st,
+                        libc::AT_SYMLINK_NOFOLLOW,
+                    )
                 } != 0
                     || (cur_st.st_mode & libc::S_IFMT) != libc::S_IFREG
                     || (cur_st.st_dev as u64, cur_st.st_ino as u64) != expected_id
@@ -3252,18 +3525,29 @@ fn unix_restore_staging_0600_verified(
                 }
                 if unsafe { libc::fchmodat(dir_fd, tmp_cstr.as_ptr(), 0o600, 0) } != 0 {
                     return Err(std::io::Error::last_os_error()).with_context(|| {
-                        format!("failed restoring 0600 mode on rolled-back '{}'", rel_display)
+                        format!(
+                            "failed restoring 0600 mode on rolled-back '{}'",
+                            rel_display
+                        )
                     });
                 }
                 false
             } else {
                 return Err(err).with_context(|| {
-                    format!("failed restoring 0600 mode on rolled-back '{}'", rel_display)
+                    format!(
+                        "failed restoring 0600 mode on rolled-back '{}'",
+                        rel_display
+                    )
                 });
             }
         };
         let rd_fd = if used_proc {
-            unsafe { libc::open(proc_path.as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NONBLOCK) }
+            unsafe {
+                libc::open(
+                    proc_path.as_ptr(),
+                    libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NONBLOCK,
+                )
+            }
         } else {
             unsafe {
                 libc::openat(
@@ -3275,7 +3559,10 @@ fn unix_restore_staging_0600_verified(
         };
         if rd_fd < 0 {
             return Err(std::io::Error::last_os_error()).with_context(|| {
-                format!("failed reopening rolled-back staged file for '{}'", rel_display)
+                format!(
+                    "failed reopening rolled-back staged file for '{}'",
+                    rel_display
+                )
             });
         }
         let rd_f = unsafe { File::from_raw_fd(rd_fd) };
@@ -3310,7 +3597,12 @@ fn unix_restore_staging_0600_verified(
     {
         let mut cur_st: libc::stat = unsafe { std::mem::zeroed() };
         if unsafe {
-            libc::fstatat(dir_fd, tmp_cstr.as_ptr(), &mut cur_st, libc::AT_SYMLINK_NOFOLLOW)
+            libc::fstatat(
+                dir_fd,
+                tmp_cstr.as_ptr(),
+                &mut cur_st,
+                libc::AT_SYMLINK_NOFOLLOW,
+            )
         } != 0
             || (cur_st.st_mode & libc::S_IFMT) != libc::S_IFREG
             || (cur_st.st_dev as u64, cur_st.st_ino as u64) != expected_id
@@ -3320,9 +3612,14 @@ fn unix_restore_staging_0600_verified(
                 rel_display
             );
         }
-        if unsafe { libc::fchmodat(dir_fd, tmp_cstr.as_ptr(), 0o600, libc::AT_SYMLINK_NOFOLLOW) } != 0 {
+        if unsafe { libc::fchmodat(dir_fd, tmp_cstr.as_ptr(), 0o600, libc::AT_SYMLINK_NOFOLLOW) }
+            != 0
+        {
             return Err(std::io::Error::last_os_error()).with_context(|| {
-                format!("failed restoring 0600 mode on rolled-back '{}'", rel_display)
+                format!(
+                    "failed restoring 0600 mode on rolled-back '{}'",
+                    rel_display
+                )
             });
         }
         let rd_fd = unsafe {
@@ -3334,7 +3631,10 @@ fn unix_restore_staging_0600_verified(
         };
         if rd_fd < 0 {
             return Err(std::io::Error::last_os_error()).with_context(|| {
-                format!("failed reopening rolled-back staged file for '{}'", rel_display)
+                format!(
+                    "failed reopening rolled-back staged file for '{}'",
+                    rel_display
+                )
             });
         }
         let rd_f = unsafe { File::from_raw_fd(rd_fd) };
@@ -3354,7 +3654,11 @@ fn unix_restore_staging_0600_verified(
 }
 
 #[cfg(unix)]
-fn unix_open_dir_comp_nofollow_track(parent: &File, name: &std::ffi::OsStr, create: bool) -> Result<(File, bool)> {
+fn unix_open_dir_comp_nofollow_track(
+    parent: &File,
+    name: &std::ffi::OsStr,
+    create: bool,
+) -> Result<(File, bool)> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::io::{AsRawFd, FromRawFd};
@@ -3407,9 +3711,8 @@ fn unix_open_dir_comp_nofollow_track(parent: &File, name: &std::ffi::OsStr, crea
                 name.to_string_lossy()
             );
         }
-        return Err(err).with_context(|| {
-            format!("failed opening directory '{}'", name.to_string_lossy())
-        });
+        return Err(err)
+            .with_context(|| format!("failed opening directory '{}'", name.to_string_lossy()));
     }
     Ok((unsafe { File::from_raw_fd(fd) }, false))
 }
@@ -3708,11 +4011,15 @@ fn unix_unlink_file_rel_checked(
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::io::AsRawFd;
 
-    let Some((last, parents)) = comps.split_last() else { return; };
+    let Some((last, parents)) = comps.split_last() else {
+        return;
+    };
     let mut cur: Option<File> = None;
     for dir_comp in parents {
         let parent_ref = cur.as_ref().unwrap_or(root);
-        let Ok((next, _)) = unix_open_dir_comp_nofollow_track(parent_ref, dir_comp, false) else { return; };
+        let Ok((next, _)) = unix_open_dir_comp_nofollow_track(parent_ref, dir_comp, false) else {
+            return;
+        };
         cur = Some(next);
     }
     let parent_ref = cur.as_ref().unwrap_or(root);
@@ -3732,7 +4039,9 @@ fn unix_unlink_file_rel_checked(
             && (st.st_mode & libc::S_IFMT) == libc::S_IFREG
             && (st.st_dev as u64, st.st_ino as u64) == expected_id
         {
-            unsafe { libc::unlinkat(parent_ref.as_raw_fd(), c_name.as_ptr(), 0); }
+            unsafe {
+                libc::unlinkat(parent_ref.as_raw_fd(), c_name.as_ptr(), 0);
+            }
         }
     }
 }
@@ -3747,24 +4056,39 @@ fn unix_remove_empty_dir_rel_checked(
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::io::AsRawFd;
 
-    let Some((last, parents)) = comps.split_last() else { return; };
+    let Some((last, parents)) = comps.split_last() else {
+        return;
+    };
     let mut cur: Option<File> = None;
     for dir_comp in parents {
         let parent_ref = cur.as_ref().unwrap_or(root);
-        let Ok((next, _)) = unix_open_dir_comp_nofollow_track(parent_ref, dir_comp, false) else { return; };
+        let Ok((next, _)) = unix_open_dir_comp_nofollow_track(parent_ref, dir_comp, false) else {
+            return;
+        };
         cur = Some(next);
     }
     let parent_ref = cur.as_ref().unwrap_or(root);
     if unix_verify_dir_controlled_by_caller(parent_ref.as_raw_fd(), "rollback").is_err() {
         return;
     }
-    let Ok(c_name) = CString::new(last.as_bytes()) else { return; };
+    let Ok(c_name) = CString::new(last.as_bytes()) else {
+        return;
+    };
     let mut st: libc::stat = unsafe { std::mem::zeroed() };
-    if unsafe { libc::fstatat(parent_ref.as_raw_fd(), c_name.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } == 0
+    if unsafe {
+        libc::fstatat(
+            parent_ref.as_raw_fd(),
+            c_name.as_ptr(),
+            &mut st,
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    } == 0
         && (st.st_mode & libc::S_IFMT) == libc::S_IFDIR
         && (st.st_dev as u64, st.st_ino as u64) == expected_id
     {
-        unsafe { libc::unlinkat(parent_ref.as_raw_fd(), c_name.as_ptr(), libc::AT_REMOVEDIR); }
+        unsafe {
+            libc::unlinkat(parent_ref.as_raw_fd(), c_name.as_ptr(), libc::AT_REMOVEDIR);
+        }
     }
 }
 
@@ -3774,13 +4098,19 @@ fn unix_remove_dest_root_checked(dest_root: &Path, expected_id: (u64, u64)) {
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::io::{AsRawFd, FromRawFd};
 
-    let Some(name) = dest_root.file_name() else { return; };
+    let Some(name) = dest_root.file_name() else {
+        return;
+    };
     let parent_path = dest_root
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let Ok(c_parent) = CString::new(parent_path.as_os_str().as_bytes()) else { return; };
-    let Ok(c_name) = CString::new(name.as_bytes()) else { return; };
+    let Ok(c_parent) = CString::new(parent_path.as_os_str().as_bytes()) else {
+        return;
+    };
+    let Ok(c_name) = CString::new(name.as_bytes()) else {
+        return;
+    };
     let pfd = unsafe {
         libc::open(
             c_parent.as_ptr(),
@@ -3792,11 +4122,20 @@ fn unix_remove_dest_root_checked(dest_root: &Path, expected_id: (u64, u64)) {
     }
     let parent_f = unsafe { File::from_raw_fd(pfd) };
     let mut st: libc::stat = unsafe { std::mem::zeroed() };
-    if unsafe { libc::fstatat(parent_f.as_raw_fd(), c_name.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } == 0
+    if unsafe {
+        libc::fstatat(
+            parent_f.as_raw_fd(),
+            c_name.as_ptr(),
+            &mut st,
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    } == 0
         && (st.st_mode & libc::S_IFMT) == libc::S_IFDIR
         && (st.st_dev as u64, st.st_ino as u64) == expected_id
     {
-        unsafe { libc::unlinkat(parent_f.as_raw_fd(), c_name.as_ptr(), libc::AT_REMOVEDIR); }
+        unsafe {
+            libc::unlinkat(parent_f.as_raw_fd(), c_name.as_ptr(), libc::AT_REMOVEDIR);
+        }
     }
 }
 
@@ -3837,7 +4176,12 @@ fn linux_read_posix_acl_xattr(
             }
             let mut large = vec![0u8; need as usize];
             let rc2 = unsafe {
-                libc::fgetxattr(fd, key.as_ptr(), large.as_mut_ptr().cast::<libc::c_void>(), large.len())
+                libc::fgetxattr(
+                    fd,
+                    key.as_ptr(),
+                    large.as_mut_ptr().cast::<libc::c_void>(),
+                    large.len(),
+                )
             };
             if rc2 < 0 {
                 return Err(std::io::Error::last_os_error())
@@ -3852,7 +4196,10 @@ fn linux_read_posix_acl_xattr(
 }
 
 #[cfg(target_os = "linux")]
-fn linux_read_posix_acl(fd: std::os::unix::io::RawFd, rel_display: &str) -> Result<Option<Vec<u8>>> {
+fn linux_read_posix_acl(
+    fd: std::os::unix::io::RawFd,
+    rel_display: &str,
+) -> Result<Option<Vec<u8>>> {
     linux_read_posix_acl_xattr(fd, c"system.posix_acl_access", rel_display)
 }
 
@@ -3888,7 +4235,12 @@ fn linux_derive_access_acl_from_default(
             default_acl.len()
         );
     }
-    let version = u32::from_le_bytes([default_acl[0], default_acl[1], default_acl[2], default_acl[3]]);
+    let version = u32::from_le_bytes([
+        default_acl[0],
+        default_acl[1],
+        default_acl[2],
+        default_acl[3],
+    ]);
     if version != POSIX_ACL_XATTR_VERSION {
         bail!(
             "unsupported Linux default POSIX ACL version {} on parent of '{}'",
@@ -3898,7 +4250,10 @@ fn linux_derive_access_acl_from_default(
     }
     let count = (default_acl.len() - 4) / 8;
     if count == 0 {
-        bail!("empty Linux default POSIX ACL on parent of '{}'", rel_display);
+        bail!(
+            "empty Linux default POSIX ACL on parent of '{}'",
+            rel_display
+        );
     }
     let mut entries: Vec<(u16, u16, u32)> = Vec::with_capacity(count);
     let mut has_mask = false;
@@ -4131,14 +4486,20 @@ pub(crate) fn linux_apply_and_verify_new_dir_permissions(
             Some(libc::ENODATA | libc::EOPNOTSUPP | libc::ENOSYS)
         ) {
             return Err(err).with_context(|| {
-                format!("failed clearing stale POSIX ACL on directory '{}'", rel_display)
+                format!(
+                    "failed clearing stale POSIX ACL on directory '{}'",
+                    rel_display
+                )
             });
         }
     }
     let mut cur_st: libc::stat = unsafe { std::mem::zeroed() };
     if unsafe { libc::fstat(fd, &mut cur_st) } != 0 {
         return Err(std::io::Error::last_os_error()).with_context(|| {
-            format!("failed inspecting directory '{}' before applying final mode", rel_display)
+            format!(
+                "failed inspecting directory '{}' before applying final mode",
+                rel_display
+            )
         });
     }
     let inherited_setgid = cur_st.st_mode & libc::S_ISGID;
@@ -4150,7 +4511,10 @@ pub(crate) fn linux_apply_and_verify_new_dir_permissions(
     };
     if chmod_rc != 0 {
         return Err(std::io::Error::last_os_error()).with_context(|| {
-            format!("failed restoring final permissions on newly created extract root '{}'", rel_display)
+            format!(
+                "failed restoring final permissions on newly created extract root '{}'",
+                rel_display
+            )
         });
     }
     Ok(())
@@ -4190,9 +4554,8 @@ pub(crate) fn linux_apply_and_verify_new_file_permissions(
         }
         let mut st: libc::stat = unsafe { std::mem::zeroed() };
         if unsafe { libc::fstat(fd, &mut st) } != 0 {
-            return Err(std::io::Error::last_os_error()).with_context(|| {
-                format!("failed verifying final mode on '{}'", rel_display)
-            });
+            return Err(std::io::Error::last_os_error())
+                .with_context(|| format!("failed verifying final mode on '{}'", rel_display));
         }
         if (st.st_mode & 0o777) != expected_mode {
             bail!(
@@ -4226,22 +4589,19 @@ pub(crate) fn linux_apply_and_verify_new_file_permissions(
             err.raw_os_error(),
             Some(libc::ENODATA | libc::EOPNOTSUPP | libc::ENOSYS)
         ) {
-            return Err(err).with_context(|| {
-                format!("failed clearing stale POSIX ACL on '{}'", rel_display)
-            });
+            return Err(err)
+                .with_context(|| format!("failed clearing stale POSIX ACL on '{}'", rel_display));
         }
     }
     let final_mode = 0o666 & !unix_process_umask();
     if unsafe { libc::fchmod(fd, final_mode) } != 0 {
-        return Err(std::io::Error::last_os_error()).with_context(|| {
-            format!("failed setting final mode on '{}'", rel_display)
-        });
+        return Err(std::io::Error::last_os_error())
+            .with_context(|| format!("failed setting final mode on '{}'", rel_display));
     }
     let mut st: libc::stat = unsafe { std::mem::zeroed() };
     if unsafe { libc::fstat(fd, &mut st) } != 0 {
-        return Err(std::io::Error::last_os_error()).with_context(|| {
-            format!("failed verifying final mode on '{}'", rel_display)
-        });
+        return Err(std::io::Error::last_os_error())
+            .with_context(|| format!("failed verifying final mode on '{}'", rel_display));
     }
     if (st.st_mode & 0o777) != final_mode {
         bail!(
@@ -4286,7 +4646,11 @@ mod macos_acl {
 
     unsafe extern "C" {
         fn acl_get_fd_np(fd: libc::c_int, acl_type: libc::c_int) -> *mut libc::c_void;
-        fn acl_set_fd_np(fd: libc::c_int, acl: *mut libc::c_void, acl_type: libc::c_int) -> libc::c_int;
+        fn acl_set_fd_np(
+            fd: libc::c_int,
+            acl: *mut libc::c_void,
+            acl_type: libc::c_int,
+        ) -> libc::c_int;
         fn acl_to_text(acl: *mut libc::c_void, len_p: *mut libc::ssize_t) -> *mut libc::c_char;
         fn acl_from_text(buf_p: *const libc::c_char) -> *mut libc::c_void;
         fn acl_init(count: libc::c_int) -> *mut libc::c_void;
@@ -4304,16 +4668,16 @@ mod macos_acl {
             entry_d: *mut libc::c_void,
             permset_p: *mut *mut libc::c_void,
         ) -> libc::c_int;
-        fn acl_get_perm_np(
-            permset_d: *mut libc::c_void,
-            perm: libc::c_uint,
-        ) -> libc::c_int;
+        fn acl_get_perm_np(permset_d: *mut libc::c_void, perm: libc::c_uint) -> libc::c_int;
         fn acl_create_entry(
             acl_p: *mut *mut libc::c_void,
             entry_p: *mut *mut libc::c_void,
         ) -> libc::c_int;
         fn acl_copy_entry(dest_d: *mut libc::c_void, src_d: *mut libc::c_void) -> libc::c_int;
-        fn acl_get_flagset_np(obj_p: *mut libc::c_void, flagset_p: *mut *mut libc::c_void) -> libc::c_int;
+        fn acl_get_flagset_np(
+            obj_p: *mut libc::c_void,
+            flagset_p: *mut *mut libc::c_void,
+        ) -> libc::c_int;
         fn acl_get_flag_np(flagset_d: *mut libc::c_void, flag: libc::c_uint) -> libc::c_int;
         fn acl_add_flag_np(flagset_d: *mut libc::c_void, flag: libc::c_uint) -> libc::c_int;
         fn acl_delete_flag_np(flagset_d: *mut libc::c_void, flag: libc::c_uint) -> libc::c_int;
@@ -4423,7 +4787,10 @@ mod macos_acl {
     }
 
     /// Derive the exact extended ACL a newly created regular file would inherit from `dir_fd`.
-    pub fn derive_inherited_file_acl(dir_fd: libc::c_int, rel_display: &str) -> Result<Option<Vec<u8>>> {
+    pub fn derive_inherited_file_acl(
+        dir_fd: libc::c_int,
+        rel_display: &str,
+    ) -> Result<Option<Vec<u8>>> {
         let dir_acl = unsafe { acl_get_fd_np(dir_fd, ACL_TYPE_EXTENDED) };
         if dir_acl.is_null() {
             let err = std::io::Error::last_os_error();
@@ -4438,8 +4805,12 @@ mod macos_acl {
 
         let mut out_acl = unsafe { acl_init(0) };
         if out_acl.is_null() {
-            return Err(std::io::Error::last_os_error())
-                .with_context(|| format!("failed initializing inherited macOS ACL for '{}'", rel_display));
+            return Err(std::io::Error::last_os_error()).with_context(|| {
+                format!(
+                    "failed initializing inherited macOS ACL for '{}'",
+                    rel_display
+                )
+            });
         }
         let mut inherited_count = 0usize;
         let mut entry_id = ACL_FIRST_ENTRY;
@@ -4450,7 +4821,10 @@ mod macos_acl {
             if unsafe { acl_get_flagset_np(src_entry, &mut src_flags) } != 0 {
                 unsafe { acl_free(out_acl) };
                 return Err(std::io::Error::last_os_error()).with_context(|| {
-                    format!("failed reading parent macOS ACL entry flags for '{}'", rel_display)
+                    format!(
+                        "failed reading parent macOS ACL entry flags for '{}'",
+                        rel_display
+                    )
                 });
             }
             if unsafe { acl_get_flag_np(src_flags, ACL_ENTRY_FILE_INHERIT) } != 1 {
@@ -4462,14 +4836,20 @@ mod macos_acl {
             {
                 unsafe { acl_free(out_acl) };
                 return Err(std::io::Error::last_os_error()).with_context(|| {
-                    format!("failed copying inherited macOS ACL entry for '{}'", rel_display)
+                    format!(
+                        "failed copying inherited macOS ACL entry for '{}'",
+                        rel_display
+                    )
                 });
             }
             let mut dst_flags: *mut libc::c_void = std::ptr::null_mut();
             if unsafe { acl_get_flagset_np(dst_entry, &mut dst_flags) } != 0 {
                 unsafe { acl_free(out_acl) };
                 return Err(std::io::Error::last_os_error()).with_context(|| {
-                    format!("failed modifying inherited macOS ACL flags for '{}'", rel_display)
+                    format!(
+                        "failed modifying inherited macOS ACL flags for '{}'",
+                        rel_display
+                    )
                 });
             }
             for clear_flag in [
@@ -4483,7 +4863,10 @@ mod macos_acl {
             if unsafe { acl_add_flag_np(dst_flags, ACL_ENTRY_INHERITED) } != 0 {
                 unsafe { acl_free(out_acl) };
                 return Err(std::io::Error::last_os_error()).with_context(|| {
-                    format!("failed marking inherited macOS ACL entry for '{}'", rel_display)
+                    format!(
+                        "failed marking inherited macOS ACL entry for '{}'",
+                        rel_display
+                    )
                 });
             }
             inherited_count += 1;
@@ -4496,7 +4879,10 @@ mod macos_acl {
         let text_ptr = unsafe { acl_to_text(out_acl, &mut text_len) };
         if text_ptr.is_null() || text_len < 0 {
             return Err(std::io::Error::last_os_error()).with_context(|| {
-                format!("failed serializing inherited macOS ACL for '{}'", rel_display)
+                format!(
+                    "failed serializing inherited macOS ACL for '{}'",
+                    rel_display
+                )
             });
         }
         let _text_guard = AclGuard(text_ptr.cast());
@@ -4526,7 +4912,10 @@ mod macos_acl {
             return match err.raw_os_error() {
                 Some(libc::ENOENT | libc::ENOTSUP | libc::EOPNOTSUPP | libc::EINVAL) => Ok(None),
                 _ => Err(err).with_context(|| {
-                    format!("refusing overwrite of '{}': failed inspecting macOS ACL", rel_display)
+                    format!(
+                        "refusing overwrite of '{}': failed inspecting macOS ACL",
+                        rel_display
+                    )
                 }),
             };
         }
@@ -4535,7 +4924,10 @@ mod macos_acl {
         let text_ptr = unsafe { acl_to_text(acl, &mut text_len) };
         if text_ptr.is_null() || text_len < 0 {
             return Err(std::io::Error::last_os_error()).with_context(|| {
-                format!("refusing overwrite of '{}': failed serializing macOS ACL", rel_display)
+                format!(
+                    "refusing overwrite of '{}': failed serializing macOS ACL",
+                    rel_display
+                )
             });
         }
         let _text_guard = AclGuard(text_ptr.cast());
@@ -4555,18 +4947,27 @@ mod macos_acl {
         match dest_acl {
             Some(acl_bytes) => {
                 let c_acl = CString::new(acl_bytes).with_context(|| {
-                    format!("refusing overwrite of '{}': macOS ACL contains NUL byte", rel_display)
+                    format!(
+                        "refusing overwrite of '{}': macOS ACL contains NUL byte",
+                        rel_display
+                    )
                 })?;
                 let parsed = unsafe { acl_from_text(c_acl.as_ptr()) };
                 if parsed.is_null() {
                     return Err(std::io::Error::last_os_error()).with_context(|| {
-                        format!("refusing overwrite of '{}': failed parsing macOS ACL", rel_display)
+                        format!(
+                            "refusing overwrite of '{}': failed parsing macOS ACL",
+                            rel_display
+                        )
                     });
                 }
                 let _parsed_guard = AclGuard(parsed);
                 if unsafe { acl_set_fd_np(fd, parsed, ACL_TYPE_EXTENDED) } != 0 {
                     return Err(std::io::Error::last_os_error()).with_context(|| {
-                        format!("refusing overwrite of '{}': failed applying macOS ACL", rel_display)
+                        format!(
+                            "refusing overwrite of '{}': failed applying macOS ACL",
+                            rel_display
+                        )
                     });
                 }
                 let actual = read_extended_acl(fd, rel_display)?;
@@ -4583,13 +4984,19 @@ mod macos_acl {
                     let empty = unsafe { acl_init(0) };
                     if empty.is_null() {
                         return Err(std::io::Error::last_os_error()).with_context(|| {
-                            format!("refusing overwrite of '{}': failed clearing inherited macOS ACL", rel_display)
+                            format!(
+                                "refusing overwrite of '{}': failed clearing inherited macOS ACL",
+                                rel_display
+                            )
                         });
                     }
                     let _empty_guard = AclGuard(empty);
                     if unsafe { acl_set_fd_np(fd, empty, ACL_TYPE_EXTENDED) } != 0 {
                         return Err(std::io::Error::last_os_error()).with_context(|| {
-                            format!("refusing overwrite of '{}': failed clearing inherited macOS ACL", rel_display)
+                            format!(
+                                "refusing overwrite of '{}': failed clearing inherited macOS ACL",
+                                rel_display
+                            )
                         });
                     }
                     if read_extended_acl(fd, rel_display)?.is_some() {
@@ -4734,8 +5141,13 @@ pub(crate) fn unix_preserve_dest_restrictions(
             let rc = unsafe { libc::fremovexattr(tmp_f.as_raw_fd(), key.as_ptr()) };
             if rc != 0 {
                 let err = std::io::Error::last_os_error();
-                if !matches!(err.raw_os_error(), Some(libc::ENODATA | libc::EOPNOTSUPP | libc::ENOSYS)) {
-                    return Err(err).with_context(|| format!("failed clearing inherited ACL on {}", rel_display));
+                if !matches!(
+                    err.raw_os_error(),
+                    Some(libc::ENODATA | libc::EOPNOTSUPP | libc::ENOSYS)
+                ) {
+                    return Err(err).with_context(|| {
+                        format!("failed clearing inherited ACL on {}", rel_display)
+                    });
                 }
             }
         }
@@ -4873,7 +5285,13 @@ pub(crate) fn unix_renameat_noreplace_between(
             ) -> libc::c_int;
         }
         let rc = unsafe {
-            renameatx_np(src_dir_fd, src.as_ptr(), dst_dir_fd, dst.as_ptr(), RENAME_EXCL)
+            renameatx_np(
+                src_dir_fd,
+                src.as_ptr(),
+                dst_dir_fd,
+                dst.as_ptr(),
+                RENAME_EXCL,
+            )
         };
         if rc == 0 {
             Ok(())
@@ -4901,7 +5319,9 @@ pub(crate) fn unix_sync_dir_best_effort(dir: &File, label: &str) -> Result<()> {
         {
             Ok(())
         }
-        Err(e) => Err(e).with_context(|| format!("failed syncing parent directory for '{}'", label)),
+        Err(e) => {
+            Err(e).with_context(|| format!("failed syncing parent directory for '{}'", label))
+        }
     }
 }
 
@@ -4964,7 +5384,8 @@ pub(crate) fn unix_unlink_verified_regular_in_dir(
     expected_id: (u64, u64),
 ) -> std::io::Result<()> {
     let mut st: libc::stat = unsafe { std::mem::zeroed() };
-    let stat_rc = unsafe { libc::fstatat(dir_fd, name.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) };
+    let stat_rc =
+        unsafe { libc::fstatat(dir_fd, name.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) };
     if stat_rc != 0 {
         let err = std::io::Error::last_os_error();
         if err.raw_os_error() == Some(libc::ENOENT) {
@@ -4999,7 +5420,9 @@ pub(crate) fn unix_restore_backup_noreplace(
         UnixNoReplaceOutcome::LinkedSourceRemains(unlink_err) => {
             // Destination was restored via hard link; attempt one identity-verified unlink of `bak`.
             let mut dst_st: libc::stat = unsafe { std::mem::zeroed() };
-            if unsafe { libc::fstatat(dir_fd, dst.as_ptr(), &mut dst_st, libc::AT_SYMLINK_NOFOLLOW) } == 0
+            if unsafe {
+                libc::fstatat(dir_fd, dst.as_ptr(), &mut dst_st, libc::AT_SYMLINK_NOFOLLOW)
+            } == 0
                 && (dst_st.st_mode & libc::S_IFMT) == libc::S_IFREG
                 && unix_unlink_verified_regular_in_dir(
                     dir_fd,
@@ -5161,7 +5584,13 @@ fn unix_commit_staged_replacements_inner(
             CommitParentDir::Reopen {
                 parent_comps,
                 expected_dir_id,
-            } => resolve_parent_comps(root, parent_comps, Some(*expected_dir_id), rel_display, tracker),
+            } => resolve_parent_comps(
+                root,
+                parent_comps,
+                Some(*expected_dir_id),
+                rel_display,
+                tracker,
+            ),
         }
     }
 
@@ -5199,7 +5628,9 @@ fn unix_commit_staged_replacements_inner(
     impl PublishedUnixEntry {
         fn parent_dir(&self) -> &CommitParentDir {
             match self {
-                Self::NewMember { parent_dir, .. } | Self::Overwrite { parent_dir, .. } => parent_dir,
+                Self::NewMember { parent_dir, .. } | Self::Overwrite { parent_dir, .. } => {
+                    parent_dir
+                }
             }
         }
         fn into_pending_sync(self) -> PendingUnixSync {
@@ -5293,7 +5724,8 @@ fn unix_commit_staged_replacements_inner(
                     let mut cur_dir: Option<File> = None;
                     for dir_comp in parents {
                         let parent_ref = cur_dir.as_ref().unwrap_or(root);
-                        let (d, _) = unix_open_dir_comp_nofollow_track(parent_ref, dir_comp, false)?;
+                        let (d, _) =
+                            unix_open_dir_comp_nofollow_track(parent_ref, dir_comp, false)?;
                         cur_dir = Some(d);
                     }
                     let dir_f = cur_dir.unwrap();
@@ -5307,7 +5739,8 @@ fn unix_commit_staged_replacements_inner(
                             parent_comps: parent_key.clone(),
                             dir_id,
                         };
-                        let active = ResolvedDir::Borrowed(dir_cache.get(&parent_key).unwrap().0.as_ref());
+                        let active =
+                            ResolvedDir::Borrowed(dir_cache.get(&parent_key).unwrap().0.as_ref());
                         (pd, active)
                     } else {
                         tracker.acquire();
@@ -5326,8 +5759,10 @@ fn unix_commit_staged_replacements_inner(
             let parent_fd = active_parent.as_file().as_raw_fd();
             unix_verify_dir_controlled_by_caller(parent_fd, &staged.rel_display)?;
 
-            let c_target = CString::new(target_name.as_bytes()).context("file name contains NUL byte")?;
-            let c_tmp = CString::new(tmp_name.as_bytes()).context("temp file name contains NUL byte")?;
+            let c_target =
+                CString::new(target_name.as_bytes()).context("file name contains NUL byte")?;
+            let c_tmp =
+                CString::new(tmp_name.as_bytes()).context("temp file name contains NUL byte")?;
 
             match &staged.kind {
                 StagedKind::NewMember { .. } => {
@@ -5349,7 +5784,10 @@ fn unix_commit_staged_replacements_inner(
                     let probe_err = std::io::Error::last_os_error();
                     if probe_err.raw_os_error() != Some(libc::ENOENT) {
                         return Err(probe_err).with_context(|| {
-                            format!("failed checking new-member destination '{}'", staged.rel_display)
+                            format!(
+                                "failed checking new-member destination '{}'",
+                                staged.rel_display
+                            )
                         });
                     }
                 }
@@ -5363,7 +5801,10 @@ fn unix_commit_staged_replacements_inner(
                     if ro_fd < 0 {
                         let err = std::io::Error::last_os_error();
                         if err.raw_os_error() == Some(libc::ELOOP) {
-                            bail!("security: refused symlink target '{}' during commit", staged.rel_display);
+                            bail!(
+                                "security: refused symlink target '{}' during commit",
+                                staged.rel_display
+                            );
                         }
                         return Err(err).with_context(|| {
                             format!(
@@ -5375,14 +5816,21 @@ fn unix_commit_staged_replacements_inner(
                     let ro_f = unsafe { File::from_raw_fd(ro_fd) };
                     let mut dst_st: libc::stat = unsafe { std::mem::zeroed() };
                     if unsafe { libc::fstat(ro_f.as_raw_fd(), &mut dst_st) } != 0 {
-                        return Err(std::io::Error::last_os_error())
-                            .with_context(|| format!("failed re-verifying target {}", staged.rel_display));
+                        return Err(std::io::Error::last_os_error()).with_context(|| {
+                            format!("failed re-verifying target {}", staged.rel_display)
+                        });
                     }
                     if (dst_st.st_mode & libc::S_IFMT) != libc::S_IFREG {
-                        bail!("security: target '{}' is not a regular file during commit", staged.rel_display);
+                        bail!(
+                            "security: target '{}' is not a regular file during commit",
+                            staged.rel_display
+                        );
                     }
                     if (dst_st.st_dev as u64, dst_st.st_ino as u64) != *expected_dest_id {
-                        bail!("security: destination '{}' changed before overwrite commit", staged.rel_display);
+                        bail!(
+                            "security: destination '{}' changed before overwrite commit",
+                            staged.rel_display
+                        );
                     }
                     let cur_restr = unix_capture_file_restrictions(&ro_f, &staged.rel_display)?;
                     if !restrictions_match(&cur_restr, dest_restrictions) {
@@ -5404,23 +5852,28 @@ fn unix_commit_staged_replacements_inner(
                 )
             };
             if tmp_fd < 0 {
-                return Err(std::io::Error::last_os_error())
-                    .with_context(|| format!("failed opening staged file for {}", staged.rel_display));
+                return Err(std::io::Error::last_os_error()).with_context(|| {
+                    format!("failed opening staged file for {}", staged.rel_display)
+                });
             }
             let tmp_f = unsafe { File::from_raw_fd(tmp_fd) };
             let mut tmp_st: libc::stat = unsafe { std::mem::zeroed() };
             if unsafe { libc::fstat(tmp_f.as_raw_fd(), &mut tmp_st) } != 0 {
-                return Err(std::io::Error::last_os_error())
-                    .with_context(|| format!("failed inspecting staged file for {}", staged.rel_display));
+                return Err(std::io::Error::last_os_error()).with_context(|| {
+                    format!("failed inspecting staged file for {}", staged.rel_display)
+                });
             }
             if (tmp_st.st_mode & libc::S_IFMT) != libc::S_IFREG
                 || (tmp_st.st_dev as u64, tmp_st.st_ino as u64) != staged.staged_file_id
             {
-                bail!("security: staged file for '{}' changed before commit", staged.rel_display);
+                bail!(
+                    "security: staged file for '{}' changed before commit",
+                    staged.rel_display
+                );
             }
-            tmp_f
-                .sync_all()
-                .with_context(|| format!("failed syncing staged file for {}", staged.rel_display))?;
+            tmp_f.sync_all().with_context(|| {
+                format!("failed syncing staged file for {}", staged.rel_display)
+            })?;
             drop(tmp_f);
             drop(active_parent);
 
@@ -5464,7 +5917,10 @@ fn unix_commit_staged_replacements_inner(
                             libc::openat(
                                 dir_fd,
                                 item.tmp_cstr.as_ptr(),
-                                libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK,
+                                libc::O_RDONLY
+                                    | libc::O_NOFOLLOW
+                                    | libc::O_CLOEXEC
+                                    | libc::O_NONBLOCK,
                                 0,
                             )
                         };
@@ -5480,7 +5936,8 @@ fn unix_commit_staged_replacements_inner(
                         let mut tmp_st: libc::stat = unsafe { std::mem::zeroed() };
                         if unsafe { libc::fstat(tmp_f.as_raw_fd(), &mut tmp_st) } != 0
                             || (tmp_st.st_mode & libc::S_IFMT) != libc::S_IFREG
-                            || (tmp_st.st_dev as u64, tmp_st.st_ino as u64) != item.staged.staged_file_id
+                            || (tmp_st.st_dev as u64, tmp_st.st_ino as u64)
+                                != item.staged.staged_file_id
                         {
                             bail!(
                                 "security: staged new member '{}' changed before publish",
@@ -5523,9 +5980,14 @@ fn unix_commit_staged_replacements_inner(
                                 }
                                 let final_mode = 0o666 & !unix_process_umask();
                                 if unsafe { libc::fchmod(tmp_f.as_raw_fd(), final_mode) } != 0 {
-                                    return Err(std::io::Error::last_os_error()).with_context(|| {
-                                        format!("failed setting final mode on '{}'", item.staged.rel_display)
-                                    });
+                                    return Err(std::io::Error::last_os_error()).with_context(
+                                        || {
+                                            format!(
+                                                "failed setting final mode on '{}'",
+                                                item.staged.rel_display
+                                            )
+                                        },
+                                    );
                                 }
                             }
                             #[cfg(target_os = "linux")]
@@ -5538,13 +6000,21 @@ fn unix_commit_staged_replacements_inner(
                             {
                                 let final_mode = 0o666 & !unix_process_umask();
                                 if unsafe { libc::fchmod(tmp_f.as_raw_fd(), final_mode) } != 0 {
-                                    return Err(std::io::Error::last_os_error()).with_context(|| {
-                                        format!("failed setting final mode on '{}'", item.staged.rel_display)
-                                    });
+                                    return Err(std::io::Error::last_os_error()).with_context(
+                                        || {
+                                            format!(
+                                                "failed setting final mode on '{}'",
+                                                item.staged.rel_display
+                                            )
+                                        },
+                                    );
                                 }
                             }
                             tmp_f.sync_all().with_context(|| {
-                                format!("failed syncing staged metadata on '{}'", item.staged.rel_display)
+                                format!(
+                                    "failed syncing staged metadata on '{}'",
+                                    item.staged.rel_display
+                                )
                             })?;
                             unix_publish_noreplace_in_dir(dir_fd, &item.tmp_cstr, &item.target_cstr)
                                 .with_context(|| {
@@ -5590,11 +6060,15 @@ fn unix_commit_staged_replacements_inner(
                             } != 0
                             {
                                 return Err(std::io::Error::last_os_error()).with_context(|| {
-                                    format!("failed inspecting published member '{}'", item.staged.rel_display)
+                                    format!(
+                                        "failed inspecting published member '{}'",
+                                        item.staged.rel_display
+                                    )
                                 });
                             }
                             if (pub_st.st_mode & libc::S_IFMT) != libc::S_IFREG
-                                || (pub_st.st_dev as u64, pub_st.st_ino as u64) != item.staged.staged_file_id
+                                || (pub_st.st_dev as u64, pub_st.st_ino as u64)
+                                    != item.staged.staged_file_id
                             {
                                 bail!(
                                     "security: published member '{}' changed during commit",
@@ -5602,7 +6076,10 @@ fn unix_commit_staged_replacements_inner(
                                 );
                             }
                             tmp_f.sync_all().with_context(|| {
-                                format!("failed syncing final metadata on '{}'", item.staged.rel_display)
+                                format!(
+                                    "failed syncing final metadata on '{}'",
+                                    item.staged.rel_display
+                                )
                             })?;
                             Ok(())
                         })();
@@ -5633,7 +6110,10 @@ fn unix_commit_staged_replacements_inner(
                                 libc::openat(
                                     dir_fd,
                                     item.tmp_cstr.as_ptr(),
-                                    libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK,
+                                    libc::O_RDONLY
+                                        | libc::O_NOFOLLOW
+                                        | libc::O_CLOEXEC
+                                        | libc::O_NONBLOCK,
                                     0,
                                 )
                             };
@@ -5649,7 +6129,8 @@ fn unix_commit_staged_replacements_inner(
                             let mut tmp_st: libc::stat = unsafe { std::mem::zeroed() };
                             if unsafe { libc::fstat(tmp_f.as_raw_fd(), &mut tmp_st) } != 0
                                 || (tmp_st.st_mode & libc::S_IFMT) != libc::S_IFREG
-                                || (tmp_st.st_dev as u64, tmp_st.st_ino as u64) != item.staged.staged_file_id
+                                || (tmp_st.st_dev as u64, tmp_st.st_ino as u64)
+                                    != item.staged.staged_file_id
                             {
                                 bail!(
                                     "security: staged replacement '{}' changed before publish",
@@ -5682,7 +6163,10 @@ fn unix_commit_staged_replacements_inner(
                                 // restrictions to the published replacement and revalidating them.
                                 let verify_displaced_and_published: Result<()> = (|| {
                                     let old_fd = unsafe {
-                                        crate::scheduler::unix_openat_inspect_no_read(dir_fd, &item.tmp_cstr)
+                                        crate::scheduler::unix_openat_inspect_no_read(
+                                            dir_fd,
+                                            &item.tmp_cstr,
+                                        )
                                     };
                                     if old_fd < 0 {
                                         return Err(std::io::Error::last_os_error()).with_context(|| {
@@ -5696,15 +6180,18 @@ fn unix_commit_staged_replacements_inner(
                                     let mut old_st: libc::stat = unsafe { std::mem::zeroed() };
                                     if unsafe { libc::fstat(old_f.as_raw_fd(), &mut old_st) } != 0
                                         || (old_st.st_mode & libc::S_IFMT) != libc::S_IFREG
-                                        || (old_st.st_dev as u64, old_st.st_ino as u64) != *expected_dest_id
+                                        || (old_st.st_dev as u64, old_st.st_ino as u64)
+                                            != *expected_dest_id
                                     {
                                         bail!(
                                             "security: destination '{}' changed during atomic overwrite commit",
                                             item.staged.rel_display
                                         );
                                     }
-                                    let displaced_restr =
-                                        unix_capture_file_restrictions(&old_f, &item.staged.rel_display)?;
+                                    let displaced_restr = unix_capture_file_restrictions(
+                                        &old_f,
+                                        &item.staged.rel_display,
+                                    )?;
                                     if !restrictions_match(&displaced_restr, dest_restrictions) {
                                         bail!(
                                             "security: destination '{}' access restrictions changed during atomic overwrite commit",
@@ -5717,20 +6204,29 @@ fn unix_commit_staged_replacements_inner(
                                         libc::openat(
                                             dir_fd,
                                             item.target_cstr.as_ptr(),
-                                            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK,
+                                            libc::O_RDONLY
+                                                | libc::O_NOFOLLOW
+                                                | libc::O_CLOEXEC
+                                                | libc::O_NONBLOCK,
                                             0,
                                         )
                                     };
                                     if pub_fd < 0 {
-                                        return Err(std::io::Error::last_os_error()).with_context(|| {
-                                            format!("failed opening published replacement '{}'", item.staged.rel_display)
-                                        });
+                                        return Err(std::io::Error::last_os_error()).with_context(
+                                            || {
+                                                format!(
+                                                    "failed opening published replacement '{}'",
+                                                    item.staged.rel_display
+                                                )
+                                            },
+                                        );
                                     }
                                     let pub_f = unsafe { File::from_raw_fd(pub_fd) };
                                     let mut pub_st: libc::stat = unsafe { std::mem::zeroed() };
                                     if unsafe { libc::fstat(pub_f.as_raw_fd(), &mut pub_st) } != 0
                                         || (pub_st.st_mode & libc::S_IFMT) != libc::S_IFREG
-                                        || (pub_st.st_dev as u64, pub_st.st_ino as u64) != item.staged.staged_file_id
+                                        || (pub_st.st_dev as u64, pub_st.st_ino as u64)
+                                            != item.staged.staged_file_id
                                     {
                                         bail!(
                                             "security: published replacement '{}' changed after atomic swap",
@@ -5760,7 +6256,8 @@ fn unix_commit_staged_replacements_inner(
                                         &item.staged.rel_display,
                                     )?;
                                     Ok(())
-                                })();
+                                })(
+                                );
                                 if let Err(err) = verify_displaced_and_published {
                                     let mut cur_t_st: libc::stat = unsafe { std::mem::zeroed() };
                                     let target_is_staged = unsafe {
@@ -5783,9 +6280,11 @@ fn unix_commit_staged_replacements_inner(
                                             )
                                         });
                                     }
-                                    if let Err(rb_err) =
-                                        unix_renameat_exchange(dir_fd, &item.tmp_cstr, &item.target_cstr)
-                                    {
+                                    if let Err(rb_err) = unix_renameat_exchange(
+                                        dir_fd,
+                                        &item.tmp_cstr,
+                                        &item.target_cstr,
+                                    ) {
                                         return Err(err).with_context(|| {
                                             format!(
                                                 "exchange rollback of '{}' failed ({}); unrestored original backup remains at staging path '{}'",
@@ -5829,7 +6328,12 @@ fn unix_commit_staged_replacements_inner(
                             Err(e)
                                 if matches!(
                                     e.raw_os_error(),
-                                    Some(libc::EINVAL | libc::ENOSYS | libc::EOPNOTSUPP | libc::ENOTSUP)
+                                    Some(
+                                        libc::EINVAL
+                                            | libc::ENOSYS
+                                            | libc::EOPNOTSUPP
+                                            | libc::ENOTSUP
+                                    )
                                 ) =>
                             {
                                 // Fallback on filesystems without RENAME_EXCHANGE (dir is caller-controlled):
@@ -5838,15 +6342,23 @@ fn unix_commit_staged_replacements_inner(
                                 // then revalidate published ownership/mode/ACL.
                                 let mut bak_cstr_opt = None;
                                 for _ in 0..32 {
-                                    let seq = UNIX_BAK_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                                    let cand = format!(".cg_unpack_bak_{}_{}", std::process::id(), seq);
+                                    let seq = UNIX_BAK_SEQ
+                                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                    let cand =
+                                        format!(".cg_unpack_bak_{}_{}", std::process::id(), seq);
                                     let c_bak = CString::new(cand.as_str()).unwrap();
-                                    match unix_publish_noreplace_in_dir(dir_fd, &item.target_cstr, &c_bak) {
+                                    match unix_publish_noreplace_in_dir(
+                                        dir_fd,
+                                        &item.target_cstr,
+                                        &c_bak,
+                                    ) {
                                         Ok(UnixNoReplaceOutcome::Moved) => {
                                             bak_cstr_opt = Some(c_bak);
                                             break;
                                         }
-                                        Ok(UnixNoReplaceOutcome::LinkedSourceRemains(unlink_err)) => {
+                                        Ok(UnixNoReplaceOutcome::LinkedSourceRemains(
+                                            unlink_err,
+                                        )) => {
                                             // Original target still exists at `target_cstr` AND `c_bak` now aliases it;
                                             // clean up the verified extra backup link and abort before publishing.
                                             let cleanup_res = unix_unlink_verified_regular_in_dir(
@@ -5871,16 +6383,24 @@ fn unix_commit_staged_replacements_inner(
                                                 )
                                             });
                                         }
-                                        Err(re) if re.raw_os_error() == Some(libc::EEXIST) => continue,
+                                        Err(re) if re.raw_os_error() == Some(libc::EEXIST) => {
+                                            continue;
+                                        }
                                         Err(re) => {
                                             return Err(re).with_context(|| {
-                                                format!("failed preserving original '{}'", item.staged.rel_display)
+                                                format!(
+                                                    "failed preserving original '{}'",
+                                                    item.staged.rel_display
+                                                )
                                             });
                                         }
                                     }
                                 }
                                 let bak_cstr = bak_cstr_opt.with_context(|| {
-                                    format!("failed allocating backup name for '{}'", item.staged.rel_display)
+                                    format!(
+                                        "failed allocating backup name for '{}'",
+                                        item.staged.rel_display
+                                    )
                                 })?;
                                 let mut pinned_tmp_f: Option<File> = None;
                                 let restore_staged_private_0600 =
@@ -5889,7 +6409,8 @@ fn unix_commit_staged_replacements_inner(
                                             let mut st: libc::stat = unsafe { std::mem::zeroed() };
                                             if unsafe { libc::fstat(f.as_raw_fd(), &mut st) } == 0
                                                 && (st.st_mode & libc::S_IFMT) == libc::S_IFREG
-                                                && (st.st_dev as u64, st.st_ino as u64) == expected_id
+                                                && (st.st_dev as u64, st.st_ino as u64)
+                                                    == expected_id
                                             {
                                                 let euid = unsafe { libc::geteuid() };
                                                 let egid = unsafe { libc::getegid() };
@@ -5911,32 +6432,43 @@ fn unix_commit_staged_replacements_inner(
                                                     None,
                                                     "",
                                                 );
-                                                let _ = unsafe { libc::fchmod(f.as_raw_fd(), 0o600) };
+                                                let _ =
+                                                    unsafe { libc::fchmod(f.as_raw_fd(), 0o600) };
                                             }
                                         }
                                     };
                                 let verify_bak_res: Result<()> = (|| {
                                     let bak_fd = unsafe {
-                                        crate::scheduler::unix_openat_inspect_no_read(dir_fd, &bak_cstr)
+                                        crate::scheduler::unix_openat_inspect_no_read(
+                                            dir_fd, &bak_cstr,
+                                        )
                                     };
                                     if bak_fd < 0 {
-                                        return Err(std::io::Error::last_os_error()).with_context(|| {
-                                            format!("failed inspecting displaced backup for '{}'", item.staged.rel_display)
-                                        });
+                                        return Err(std::io::Error::last_os_error()).with_context(
+                                            || {
+                                                format!(
+                                                    "failed inspecting displaced backup for '{}'",
+                                                    item.staged.rel_display
+                                                )
+                                            },
+                                        );
                                     }
                                     let bak_f = unsafe { File::from_raw_fd(bak_fd) };
                                     let mut bak_st: libc::stat = unsafe { std::mem::zeroed() };
                                     if unsafe { libc::fstat(bak_f.as_raw_fd(), &mut bak_st) } != 0
                                         || (bak_st.st_mode & libc::S_IFMT) != libc::S_IFREG
-                                        || (bak_st.st_dev as u64, bak_st.st_ino as u64) != *expected_dest_id
+                                        || (bak_st.st_dev as u64, bak_st.st_ino as u64)
+                                            != *expected_dest_id
                                     {
                                         bail!(
                                             "security: destination '{}' changed during overwrite commit",
                                             item.staged.rel_display
                                         );
                                     }
-                                    let displaced_restr =
-                                        unix_capture_file_restrictions(&bak_f, &item.staged.rel_display)?;
+                                    let displaced_restr = unix_capture_file_restrictions(
+                                        &bak_f,
+                                        &item.staged.rel_display,
+                                    )?;
                                     if !restrictions_match(&displaced_restr, dest_restrictions) {
                                         bail!(
                                             "security: destination '{}' access restrictions changed during overwrite commit",
@@ -5950,7 +6482,10 @@ fn unix_commit_staged_replacements_inner(
                                         libc::openat(
                                             dir_fd,
                                             item.tmp_cstr.as_ptr(),
-                                            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK,
+                                            libc::O_RDONLY
+                                                | libc::O_NOFOLLOW
+                                                | libc::O_CLOEXEC
+                                                | libc::O_NONBLOCK,
                                             0,
                                         )
                                     };
@@ -5966,7 +6501,8 @@ fn unix_commit_staged_replacements_inner(
                                     let mut tmp_st: libc::stat = unsafe { std::mem::zeroed() };
                                     if unsafe { libc::fstat(tmp_f.as_raw_fd(), &mut tmp_st) } != 0
                                         || (tmp_st.st_mode & libc::S_IFMT) != libc::S_IFREG
-                                        || (tmp_st.st_dev as u64, tmp_st.st_ino as u64) != item.staged.staged_file_id
+                                        || (tmp_st.st_dev as u64, tmp_st.st_ino as u64)
+                                            != item.staged.staged_file_id
                                     {
                                         bail!(
                                             "security: staged replacement '{}' changed before applying verified restrictions",
@@ -5990,12 +6526,18 @@ fn unix_commit_staged_replacements_inner(
                                         )
                                     })?;
                                     Ok(())
-                                })();
+                                })(
+                                );
                                 if let Err(err) = verify_bak_res {
-                                    restore_staged_private_0600(&mut pinned_tmp_f, item.staged.staged_file_id);
-                                    if let Err(restore_err) =
-                                        unix_restore_backup_noreplace(dir_fd, &bak_cstr, &item.target_cstr)
-                                    {
+                                    restore_staged_private_0600(
+                                        &mut pinned_tmp_f,
+                                        item.staged.staged_file_id,
+                                    );
+                                    if let Err(restore_err) = unix_restore_backup_noreplace(
+                                        dir_fd,
+                                        &bak_cstr,
+                                        &item.target_cstr,
+                                    ) {
                                         return Err(err).with_context(|| {
                                             format!(
                                                 "non-replacing restore of '{}' failed ({}); original preserved at sibling backup '{}'",
@@ -6007,16 +6549,25 @@ fn unix_commit_staged_replacements_inner(
                                     }
                                     return Err(err);
                                 }
-                                let ow_pub_outcome = match unix_publish_noreplace_in_dir(dir_fd, &item.tmp_cstr, &item.target_cstr) {
+                                let ow_pub_outcome = match unix_publish_noreplace_in_dir(
+                                    dir_fd,
+                                    &item.tmp_cstr,
+                                    &item.target_cstr,
+                                ) {
                                     Ok(out) => {
                                         drop(pinned_tmp_f.take());
                                         out
                                     }
                                     Err(err) => {
-                                        restore_staged_private_0600(&mut pinned_tmp_f, item.staged.staged_file_id);
-                                        if let Err(restore_err) =
-                                            unix_restore_backup_noreplace(dir_fd, &bak_cstr, &item.target_cstr)
-                                        {
+                                        restore_staged_private_0600(
+                                            &mut pinned_tmp_f,
+                                            item.staged.staged_file_id,
+                                        );
+                                        if let Err(restore_err) = unix_restore_backup_noreplace(
+                                            dir_fd,
+                                            &bak_cstr,
+                                            &item.target_cstr,
+                                        ) {
                                             return Err(err).with_context(|| {
                                                 format!(
                                                     "failed publishing replacement '{}'; non-replacing restore failed ({}); original preserved at sibling backup '{}'",
@@ -6027,7 +6578,10 @@ fn unix_commit_staged_replacements_inner(
                                             });
                                         }
                                         return Err(err).with_context(|| {
-                                            format!("failed publishing replacement '{}'", item.staged.rel_display)
+                                            format!(
+                                                "failed publishing replacement '{}'",
+                                                item.staged.rel_display
+                                            )
                                         });
                                     }
                                 };
@@ -6043,24 +6597,36 @@ fn unix_commit_staged_replacements_inner(
                                         {
                                             None
                                         } else {
-                                            Some((item.tmp_cstr.clone(), item.staged.staged_file_id))
+                                            Some((
+                                                item.tmp_cstr.clone(),
+                                                item.staged.staged_file_id,
+                                            ))
                                         }
                                     }
                                 };
                                 let verify_pub_res: Result<()> = (|| {
                                     let pub_fd = unsafe {
-                                        crate::scheduler::unix_openat_inspect_no_read(dir_fd, &item.target_cstr)
+                                        crate::scheduler::unix_openat_inspect_no_read(
+                                            dir_fd,
+                                            &item.target_cstr,
+                                        )
                                     };
                                     if pub_fd < 0 {
-                                        return Err(std::io::Error::last_os_error()).with_context(|| {
-                                            format!("failed opening published replacement '{}'", item.staged.rel_display)
-                                        });
+                                        return Err(std::io::Error::last_os_error()).with_context(
+                                            || {
+                                                format!(
+                                                    "failed opening published replacement '{}'",
+                                                    item.staged.rel_display
+                                                )
+                                            },
+                                        );
                                     }
                                     let pub_f = unsafe { File::from_raw_fd(pub_fd) };
                                     let mut pub_st: libc::stat = unsafe { std::mem::zeroed() };
                                     if unsafe { libc::fstat(pub_f.as_raw_fd(), &mut pub_st) } != 0
                                         || (pub_st.st_mode & libc::S_IFMT) != libc::S_IFREG
-                                        || (pub_st.st_dev as u64, pub_st.st_ino as u64) != item.staged.staged_file_id
+                                        || (pub_st.st_dev as u64, pub_st.st_ino as u64)
+                                            != item.staged.staged_file_id
                                     {
                                         bail!(
                                             "security: published replacement '{}' changed after publication",
@@ -6076,11 +6642,15 @@ fn unix_commit_staged_replacements_inner(
                                         &item.staged.rel_display,
                                     )?;
                                     Ok(())
-                                })();
+                                })(
+                                );
                                 if let Err(err) = verify_pub_res {
-                                    let restored_staged =
-                                        unix_restore_backup_noreplace(dir_fd, &item.target_cstr, &item.tmp_cstr)
-                                            .is_ok();
+                                    let restored_staged = unix_restore_backup_noreplace(
+                                        dir_fd,
+                                        &item.target_cstr,
+                                        &item.tmp_cstr,
+                                    )
+                                    .is_ok();
                                     let perm_restore_err = if restored_staged {
                                         unix_restore_staging_0600_verified(
                                             dir_fd,
@@ -6092,9 +6662,11 @@ fn unix_commit_staged_replacements_inner(
                                     } else {
                                         None
                                     };
-                                    if let Err(restore_err) =
-                                        unix_restore_backup_noreplace(dir_fd, &bak_cstr, &item.target_cstr)
-                                    {
+                                    if let Err(restore_err) = unix_restore_backup_noreplace(
+                                        dir_fd,
+                                        &bak_cstr,
+                                        &item.target_cstr,
+                                    ) {
                                         return Err(err).with_context(|| {
                                             format!(
                                                 "non-replacing restore of '{}' failed ({}); original preserved at sibling backup '{}'",
@@ -6168,12 +6740,15 @@ fn unix_commit_staged_replacements_inner(
                                 };
                                 if stat_rc == 0
                                     && (cur_st.st_mode & libc::S_IFMT) == libc::S_IFREG
-                                    && (cur_st.st_dev as u64, cur_st.st_ino as u64) == *staged_file_id
+                                    && (cur_st.st_dev as u64, cur_st.st_ino as u64)
+                                        == *staged_file_id
                                 {
                                     let mut moved_back_to_tmp = false;
                                     if extra_src_link.is_some() {
                                         // `tmp_cstr` already aliases `staged_file_id`; unlink `target_cstr`.
-                                        let unlink_rc = unsafe { libc::unlinkat(dir_fd, target_cstr.as_ptr(), 0) };
+                                        let unlink_rc = unsafe {
+                                            libc::unlinkat(dir_fd, target_cstr.as_ptr(), 0)
+                                        };
                                         if unlink_rc == 0 {
                                             moved_back_to_tmp = true;
                                         } else {
@@ -6189,15 +6764,24 @@ fn unix_commit_staged_replacements_inner(
                                             }
                                         }
                                     } else {
-                                        match unix_restore_backup_noreplace(dir_fd, target_cstr, tmp_cstr) {
+                                        match unix_restore_backup_noreplace(
+                                            dir_fd,
+                                            target_cstr,
+                                            tmp_cstr,
+                                        ) {
                                             Ok(()) => {
                                                 moved_back_to_tmp = true;
                                             }
                                             Err(move_err) => {
-                                                let unlink_rc = unsafe { libc::unlinkat(dir_fd, target_cstr.as_ptr(), 0) };
+                                                let unlink_rc = unsafe {
+                                                    libc::unlinkat(dir_fd, target_cstr.as_ptr(), 0)
+                                                };
                                                 if unlink_rc != 0 {
-                                                    let unlink_err = std::io::Error::last_os_error();
-                                                    if unlink_err.raw_os_error() != Some(libc::ENOENT) {
+                                                    let unlink_err =
+                                                        std::io::Error::last_os_error();
+                                                    if unlink_err.raw_os_error()
+                                                        != Some(libc::ENOENT)
+                                                    {
                                                         unresolved_new_members.push(*staged_idx);
                                                         unrestored.push(format!(
                                                             "new member '{}' could not be removed during rollback (move-back: {}; unlink: {}); final file remains on disk",
@@ -6303,11 +6887,22 @@ fn unix_commit_staged_replacements_inner(
                                 } else {
                                     let mut cur_st: libc::stat = unsafe { std::mem::zeroed() };
                                     if unsafe {
-                                        libc::fstatat(dir_fd, target_cstr.as_ptr(), &mut cur_st, libc::AT_SYMLINK_NOFOLLOW)
+                                        libc::fstatat(
+                                            dir_fd,
+                                            target_cstr.as_ptr(),
+                                            &mut cur_st,
+                                            libc::AT_SYMLINK_NOFOLLOW,
+                                        )
                                     } == 0
                                         && (cur_st.st_mode & libc::S_IFMT) == libc::S_IFREG
-                                        && (cur_st.st_dev as u64, cur_st.st_ino as u64) == *staged_file_id
-                                        && unix_restore_backup_noreplace(dir_fd, target_cstr, tmp_cstr).is_ok()
+                                        && (cur_st.st_dev as u64, cur_st.st_ino as u64)
+                                            == *staged_file_id
+                                        && unix_restore_backup_noreplace(
+                                            dir_fd,
+                                            target_cstr,
+                                            tmp_cstr,
+                                        )
+                                        .is_ok()
                                         && let Err(perm_err) = unix_restore_staging_0600_verified(
                                             dir_fd,
                                             tmp_cstr,
@@ -6322,9 +6917,11 @@ fn unix_commit_staged_replacements_inner(
                                             perm_err
                                         ));
                                     }
-                                    if let Err(restore_err) =
-                                        unix_restore_backup_noreplace(dir_fd, backup_cstr, target_cstr)
-                                    {
+                                    if let Err(restore_err) = unix_restore_backup_noreplace(
+                                        dir_fd,
+                                        backup_cstr,
+                                        target_cstr,
+                                    ) {
                                         unrestored.push(format!(
                                             "'{}' preserved at sibling backup '{}' ({})",
                                             rel_display,
@@ -6336,33 +6933,31 @@ fn unix_commit_staged_replacements_inner(
                             }
                         }
                     }
-                    Err(dir_err) => {
-                        match entry {
-                            PublishedUnixEntry::Overwrite {
-                                backup_cstr,
-                                rel_display,
-                                ..
-                            } => {
-                                unrestored.push(format!(
+                    Err(dir_err) => match entry {
+                        PublishedUnixEntry::Overwrite {
+                            backup_cstr,
+                            rel_display,
+                            ..
+                        } => {
+                            unrestored.push(format!(
                                     "'{}' parent dir unavailable for rollback ({:#}); unrestored original backup remains at '{}'",
                                     rel_display,
                                     dir_err,
                                     backup_cstr.to_string_lossy()
                                 ));
-                            }
-                            PublishedUnixEntry::NewMember {
-                                staged_idx,
-                                rel_display,
-                                ..
-                            } => {
-                                unresolved_new_members.push(*staged_idx);
-                                unrestored.push(format!(
+                        }
+                        PublishedUnixEntry::NewMember {
+                            staged_idx,
+                            rel_display,
+                            ..
+                        } => {
+                            unresolved_new_members.push(*staged_idx);
+                            unrestored.push(format!(
                                     "new member '{}' parent dir unavailable for rollback ({:#}); final file may remain on disk",
                                     rel_display, dir_err
                                 ));
-                            }
                         }
-                    }
+                    },
                 }
             }
             if !unrestored.is_empty() {
@@ -6503,10 +7098,17 @@ fn unix_commit_staged_replacements_inner(
         item.dir_synced = true;
         let dir_fd = dir_file.as_raw_fd();
         let mut keep_item = false;
-        if let (Some(backup_cstr), Some(expected_dest_id)) = (&item.backup_cstr, item.expected_dest_id) {
+        if let (Some(backup_cstr), Some(expected_dest_id)) =
+            (&item.backup_cstr, item.expected_dest_id)
+        {
             let mut st: libc::stat = unsafe { std::mem::zeroed() };
             let stat_rc = unsafe {
-                libc::fstatat(dir_fd, backup_cstr.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW)
+                libc::fstatat(
+                    dir_fd,
+                    backup_cstr.as_ptr(),
+                    &mut st,
+                    libc::AT_SYMLINK_NOFOLLOW,
+                )
             };
             if stat_rc == 0 {
                 if (st.st_mode & libc::S_IFMT) == libc::S_IFREG
@@ -6552,7 +7154,9 @@ fn unix_commit_staged_replacements_inner(
             }
         }
         if let Some((ref extra_cstr, extra_id)) = item.extra_src_link {
-            if let Err(extra_err) = unix_unlink_verified_regular_in_dir(dir_fd, extra_cstr, extra_id) {
+            if let Err(extra_err) =
+                unix_unlink_verified_regular_in_dir(dir_fd, extra_cstr, extra_id)
+            {
                 sync_failures.push(format!(
                     "failed removing leftover source alias '{}' for '{}': {}",
                     extra_cstr.to_string_lossy(),
@@ -6588,24 +7192,19 @@ fn unix_commit_staged_replacements_inner(
                 (None, "<extract_root>".to_string())
             }
         };
-        let parent_resolved = match resolve_parent_comps(
-            root,
-            &scratch,
-            expected_dir_id,
-            &rel_display,
-            &tracker,
-        ) {
-            Ok(p) => p,
-            Err(err) => {
-                had_dir_sync_failure = true;
-                sync_failures.push(format!(
-                    "'{}' parent dir unavailable for sync ({:#})",
-                    rel_display, err
-                ));
-                remaining_dir_parent_sync.push(opt_parent_idx);
-                continue;
-            }
-        };
+        let parent_resolved =
+            match resolve_parent_comps(root, &scratch, expected_dir_id, &rel_display, &tracker) {
+                Ok(p) => p,
+                Err(err) => {
+                    had_dir_sync_failure = true;
+                    sync_failures.push(format!(
+                        "'{}' parent dir unavailable for sync ({:#})",
+                        rel_display, err
+                    ));
+                    remaining_dir_parent_sync.push(opt_parent_idx);
+                    continue;
+                }
+            };
         let dir_file = parent_resolved.as_file();
         let sync_ok = match file_identity(dir_file) {
             Ok(dir_id) => {
@@ -6673,7 +7272,10 @@ fn unix_open_file_nofollow_rel_checked_track(
     use std::os::unix::io::{AsRawFd, FromRawFd};
 
     if comps.is_empty() {
-        bail!("security: rejected empty archive file path '{}'", rel_display);
+        bail!(
+            "security: rejected empty archive file path '{}'",
+            rel_display
+        );
     }
     let mut cur_dir: Option<File> = None;
     let mut parent_node_idx: Option<usize> = None;
@@ -6693,7 +7295,9 @@ fn unix_open_file_nofollow_rel_checked_track(
     let file_name = &comps[comps.len() - 1];
     let c_file = CString::new(file_name.as_bytes()).context("file name contains NUL byte")?;
 
-    let create_staged_tmp = |parent_fd: libc::c_int, rel_display: &str| -> Result<(File, std::ffi::OsString, CString, Option<Vec<u8>>)> {
+    let create_staged_tmp = |parent_fd: libc::c_int,
+                             rel_display: &str|
+     -> Result<(File, std::ffi::OsString, CString, Option<Vec<u8>>)> {
         static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         for _ in 0..32 {
             let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -6703,7 +7307,12 @@ fn unix_open_file_nofollow_rel_checked_track(
                 libc::openat(
                     parent_fd,
                     c_tmp.as_ptr(),
-                    libc::O_WRONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK | libc::O_CREAT | libc::O_EXCL,
+                    libc::O_WRONLY
+                        | libc::O_NOFOLLOW
+                        | libc::O_CLOEXEC
+                        | libc::O_NONBLOCK
+                        | libc::O_CREAT
+                        | libc::O_EXCL,
                     0o600 as libc::c_uint,
                 )
             };
@@ -6712,21 +7321,22 @@ fn unix_open_file_nofollow_rel_checked_track(
                 // Capture any macOS inherited ACL before clearing it so new members restore it at publication
                 // while remaining strictly private during decoding.
                 #[cfg(target_os = "macos")]
-                let captured_inherited_acl = match macos_acl::read_extended_acl(f.as_raw_fd(), rel_display) {
-                    Ok(acl) => acl,
-                    Err(err) => {
-                        drop(f);
-                        unsafe {
-                            let _ = libc::unlinkat(parent_fd, c_tmp.as_ptr(), 0);
+                let captured_inherited_acl =
+                    match macos_acl::read_extended_acl(f.as_raw_fd(), rel_display) {
+                        Ok(acl) => acl,
+                        Err(err) => {
+                            drop(f);
+                            unsafe {
+                                let _ = libc::unlinkat(parent_fd, c_tmp.as_ptr(), 0);
+                            }
+                            return Err(err).with_context(|| {
+                                format!(
+                                    "failed capturing inherited macOS ACL on staging file for {}",
+                                    rel_display
+                                )
+                            });
                         }
-                        return Err(err).with_context(|| {
-                            format!(
-                                "failed capturing inherited macOS ACL on staging file for {}",
-                                rel_display
-                            )
-                        });
-                    }
-                };
+                    };
                 #[cfg(not(target_os = "macos"))]
                 let captured_inherited_acl: Option<Vec<u8>> = None;
 
@@ -6755,7 +7365,10 @@ fn unix_open_file_nofollow_rel_checked_track(
                         let _ = libc::unlinkat(parent_fd, c_tmp.as_ptr(), 0);
                     }
                     return Err(err).with_context(|| {
-                        format!("failed setting 0600 mode on staging file for {}", rel_display)
+                        format!(
+                            "failed setting 0600 mode on staging file for {}",
+                            rel_display
+                        )
                     });
                 }
                 let mut tmp_st: libc::stat = unsafe { std::mem::zeroed() };
@@ -6766,7 +7379,10 @@ fn unix_open_file_nofollow_rel_checked_track(
                         let _ = libc::unlinkat(parent_fd, c_tmp.as_ptr(), 0);
                     }
                     return Err(err).with_context(|| {
-                        format!("failed verifying 0600 mode on staging file for {}", rel_display)
+                        format!(
+                            "failed verifying 0600 mode on staging file for {}",
+                            rel_display
+                        )
                     });
                 }
                 if (u32::from(tmp_st.st_mode as u16) & 0o7777) != 0o600 {
@@ -6782,7 +7398,12 @@ fn unix_open_file_nofollow_rel_checked_track(
                     );
                 }
 
-                return Ok((f, std::ffi::OsString::from(cand), c_tmp, captured_inherited_acl));
+                return Ok((
+                    f,
+                    std::ffi::OsString::from(cand),
+                    c_tmp,
+                    captured_inherited_acl,
+                ));
             }
             let e2 = std::io::Error::last_os_error();
             if e2.raw_os_error() != Some(libc::EEXIST) {
@@ -6798,7 +7419,10 @@ fn unix_open_file_nofollow_rel_checked_track(
         if fd < 0 {
             let err = std::io::Error::last_os_error();
             if err.raw_os_error() == Some(libc::ELOOP) {
-                bail!("security: refused symlink target '{}' during unpack", rel_display);
+                bail!(
+                    "security: refused symlink target '{}' during unpack",
+                    rel_display
+                );
             }
             return Err(err).with_context(|| format!("failed opening {}", rel_display));
         }
@@ -6836,7 +7460,10 @@ fn unix_open_file_nofollow_rel_checked_track(
         } else {
             let ftype = st.st_mode & libc::S_IFMT;
             if ftype == libc::S_IFLNK {
-                bail!("security: refused symlink target '{}' during unpack", rel_display);
+                bail!(
+                    "security: refused symlink target '{}' during unpack",
+                    rel_display
+                );
             }
             if !allow_overwrite {
                 bail!(
@@ -6851,7 +7478,10 @@ fn unix_open_file_nofollow_rel_checked_track(
             if let Some(ref seen) = seen_inodes
                 && seen.contains(&existing_id)
             {
-                bail!("security: duplicate destination alias '{}' during unpack", rel_display);
+                bail!(
+                    "security: duplicate destination alias '{}' during unpack",
+                    rel_display
+                );
             }
             let ro_fd = unsafe {
                 crate::scheduler::unix_openat_inspect_no_read(parent_ref.as_raw_fd(), &c_file)
@@ -6859,17 +7489,24 @@ fn unix_open_file_nofollow_rel_checked_track(
             if ro_fd < 0 {
                 let e_ro = std::io::Error::last_os_error();
                 return Err(e_ro).with_context(|| {
-                    format!("refusing overwrite of '{}': cannot verify destination access restrictions", rel_display)
+                    format!(
+                        "refusing overwrite of '{}': cannot verify destination access restrictions",
+                        rel_display
+                    )
                 });
             }
             let ro_f = unsafe { File::from_raw_fd(ro_fd) };
             let ro_meta = ro_f.metadata()?;
             if ro_meta.dev() != st.st_dev as u64 || ro_meta.ino() != st.st_ino as u64 {
-                bail!("security: destination '{}' changed before overwrite staging", rel_display);
+                bail!(
+                    "security: destination '{}' changed before overwrite staging",
+                    rel_display
+                );
             }
             let restrictions = unix_capture_file_restrictions(&ro_f, rel_display)?;
             drop(ro_f);
-            let (tmp_f, tmp_os, tmp_cstr, _) = create_staged_tmp(parent_ref.as_raw_fd(), rel_display)?;
+            let (tmp_f, tmp_os, tmp_cstr, _) =
+                create_staged_tmp(parent_ref.as_raw_fd(), rel_display)?;
             (
                 tmp_f,
                 Some((
@@ -6906,15 +7543,27 @@ fn unix_open_file_nofollow_rel_checked_track(
     }
     let fid = (meta.dev(), meta.ino());
     if let Some(seen) = seen_inodes {
-        if let Some((_, _, StagedKind::Overwrite { expected_dest_id, .. })) = &staged_meta
+        if let Some((
+            _,
+            _,
+            StagedKind::Overwrite {
+                expected_dest_id, ..
+            },
+        )) = &staged_meta
             && !seen.insert(*expected_dest_id)
         {
             cleanup_staged(parent_ref.as_raw_fd(), staged_c_ref);
-            bail!("security: duplicate destination alias '{}' during unpack", rel_display);
+            bail!(
+                "security: duplicate destination alias '{}' during unpack",
+                rel_display
+            );
         }
         if !seen.insert(fid) {
             cleanup_staged(parent_ref.as_raw_fd(), staged_c_ref);
-            bail!("security: duplicate destination alias '{}' during unpack", rel_display);
+            bail!(
+                "security: duplicate destination alias '{}' during unpack",
+                rel_display
+            );
         }
     }
     let staged = staged_meta.map(|(tmp_os, _, kind)| {
@@ -6949,7 +7598,13 @@ impl MultiFileUnpacker {
         let fd_budget = unix_fd_handle_budget();
         #[cfg(not(unix))]
         let fd_budget = 256usize;
-        Self::prepare_with_fd_budget(dest_root, files, total_orig_size, allow_overwrite, fd_budget)
+        Self::prepare_with_fd_budget(
+            dest_root,
+            files,
+            total_orig_size,
+            allow_overwrite,
+            fd_budget,
+        )
     }
 
     pub(crate) fn prepare_with_fd_budget(
@@ -7003,14 +7658,19 @@ impl MultiFileUnpacker {
             Err(e) => {
                 remove_created_ancestors_checked(&created_output_ancestors);
                 return Err(e).with_context(|| {
-                    format!("failed creating extract destination {}", dest_root.display())
+                    format!(
+                        "failed creating extract destination {}",
+                        dest_root.display()
+                    )
                 });
             }
         };
         // Only read the parent's default POSIX ACL when creating a new extraction root so extraction
         // into an existing destination succeeds even if the parent grants search (--x) without read.
         #[cfg(target_os = "linux")]
-        let created_root_parent_default_acl: Option<Vec<u8>> = if let Some(ref root_path) = created_dest_root_path {
+        let created_root_parent_default_acl: Option<Vec<u8>> = if let Some(ref root_path) =
+            created_dest_root_path
+        {
             use std::os::unix::io::AsRawFd;
             let parent_path = match dest_root.parent() {
                 Some(p) if !p.as_os_str().is_empty() => p,
@@ -7110,9 +7770,11 @@ impl MultiFileUnpacker {
                     let mut parent_node_idx: Option<usize> = None;
                     for comp in &comps {
                         let parent_ref = cur_dir.as_ref().unwrap_or(&root_dir);
-                        let (d, dir_created) = open_dir_comp_nofollow_track(parent_ref, comp, true)?;
+                        let (d, dir_created) =
+                            open_dir_comp_nofollow_track(parent_ref, comp, true)?;
                         let did = file_identity(&d)?;
-                        parent_node_idx = Some(created_dirs.record(parent_node_idx, comp, did, dir_created));
+                        parent_node_idx =
+                            Some(created_dirs.record(parent_node_idx, comp, did, dir_created));
                         cur_dir = Some(d);
                     }
                 } else {
@@ -7128,9 +7790,9 @@ impl MultiFileUnpacker {
                     let write_comps = if let Some(staged) = opened.staged {
                         let acl_cap: usize = match &staged.kind {
                             #[cfg(unix)]
-                            StagedKind::Overwrite { dest_restrictions, .. } => {
-                                dest_restrictions.acl.as_ref().map_or(0, Vec::capacity)
-                            }
+                            StagedKind::Overwrite {
+                                dest_restrictions, ..
+                            } => dest_restrictions.acl.as_ref().map_or(0, Vec::capacity),
                             #[cfg(target_os = "macos")]
                             StagedKind::NewMember { inherited_acl } => {
                                 inherited_acl.as_ref().map_or(0, Vec::capacity)
@@ -7160,7 +7822,10 @@ impl MultiFileUnpacker {
                         } else {
                             let span_mem = write_comps.iter().fold(
                                 std::mem::size_of::<(u64, u64, UnpackTarget)>(),
-                                |acc, c| acc.saturating_add(c.len()).saturating_add(std::mem::size_of::<std::ffi::OsString>()),
+                                |acc, c| {
+                                    acc.saturating_add(c.len())
+                                        .saturating_add(std::mem::size_of::<std::ffi::OsString>())
+                                },
                             );
                             charge_manifest_metadata_bytes(&mut metadata_bytes, span_mem)?;
                             UnpackTarget::ReopenComps {
@@ -7177,7 +7842,11 @@ impl MultiFileUnpacker {
         if let Err(e) = phase2_res {
             drop(file_spans);
             for staged in staged_replacements.iter().rev() {
-                unlink_created_file_rel_checked(&root_dir, &staged.tmp_comps, staged.staged_file_id);
+                unlink_created_file_rel_checked(
+                    &root_dir,
+                    &staged.tmp_comps,
+                    staged.staged_file_id,
+                );
             }
             created_dirs.remove_created_dirs_checked(&root_dir);
             drop(root_dir);
@@ -7234,7 +7903,10 @@ impl MultiFileUnpacker {
         }
         // Close open write handles before restoring restrictions and publishing renames.
         self.file_spans.clear();
-        let root_dir = self.root_dir.as_ref().context("unpacker root handle closed")?;
+        let root_dir = self
+            .root_dir
+            .as_ref()
+            .context("unpacker root handle closed")?;
         if !self.members_published {
             verify_output_root_matches_pinned(&self.dest_root_path, self.root_dir_id)?;
         }
@@ -7311,21 +7983,22 @@ impl MultiFileUnpacker {
             }
             let parent_ref = cur_dir.as_ref().unwrap_or(root_dir);
             #[cfg(target_os = "linux")]
-            let (target_dir, is_opath) = match unix_open_dir_comp_nofollow_track(parent_ref, leaf, false) {
+            let (target_dir, is_opath) = match unix_open_dir_comp_nofollow_track(
+                parent_ref, leaf, false,
+            ) {
                 Ok((d, _)) => (d, false),
                 Err(open_err)
-                    if open_err
-                        .chain()
-                        .any(|c| {
-                            c.downcast_ref::<std::io::Error>().is_some_and(|io_e| {
-                                matches!(io_e.raw_os_error(), Some(libc::EACCES | libc::EPERM))
-                            })
-                        }) =>
+                    if open_err.chain().any(|c| {
+                        c.downcast_ref::<std::io::Error>().is_some_and(|io_e| {
+                            matches!(io_e.raw_os_error(), Some(libc::EACCES | libc::EPERM))
+                        })
+                    }) =>
                 {
                     use std::ffi::CString;
                     use std::os::unix::ffi::OsStrExt;
                     use std::os::unix::io::{AsRawFd, FromRawFd};
-                    let c_leaf = CString::new(leaf.as_bytes()).context("directory name contains NUL byte")?;
+                    let c_leaf = CString::new(leaf.as_bytes())
+                        .context("directory name contains NUL byte")?;
                     let opath_fd = unsafe {
                         libc::openat(
                             parent_ref.as_raw_fd(),
@@ -7409,8 +8082,9 @@ impl MultiFileUnpacker {
                 use std::os::unix::io::AsRawFd;
                 let final_mode = 0o777 & !unix_process_umask();
                 if unsafe { libc::fchmod(root_dir.as_raw_fd(), final_mode) } != 0 {
-                    return Err(std::io::Error::last_os_error())
-                        .context("failed restoring final permissions on newly created extract root");
+                    return Err(std::io::Error::last_os_error()).context(
+                        "failed restoring final permissions on newly created extract root",
+                    );
                 }
             }
             self.pending_root_chmod = false;
@@ -7435,7 +8109,10 @@ impl MultiFileUnpacker {
             }
             // Close open write handles before restoring restrictions and publishing renames.
             self.file_spans.clear();
-            let root_dir = self.root_dir.as_ref().context("unpacker root handle closed")?;
+            let root_dir = self
+                .root_dir
+                .as_ref()
+                .context("unpacker root handle closed")?;
             #[cfg(windows)]
             {
                 if !self.win_members_published {
@@ -7499,7 +8176,12 @@ impl MultiFileUnpacker {
                         if parent_rel.is_empty() {
                             format!("{} -> {}", p.rel_display, name.to_string_lossy())
                         } else {
-                            format!("{} -> {}/{}", p.rel_display, parent_rel, name.to_string_lossy())
+                            format!(
+                                "{} -> {}/{}",
+                                p.rel_display,
+                                parent_rel,
+                                name.to_string_lossy()
+                            )
                         }
                     };
                     p.backup_cstr
@@ -7609,7 +8291,10 @@ impl MultiFileUnpacker {
     }
 
     #[cfg(all(test, unix))]
-    pub(crate) fn commit_with_fail_on_publish_index(&mut self, fail_idx: Option<usize>) -> Result<()> {
+    pub(crate) fn commit_with_fail_on_publish_index(
+        &mut self,
+        fail_idx: Option<usize>,
+    ) -> Result<()> {
         self.commit_unix_inner(fail_idx, false, false)
     }
 
@@ -7631,7 +8316,10 @@ impl MultiFileUnpacker {
         if data.is_empty() || self.file_spans.is_empty() {
             return Ok(());
         }
-        let root_dir = self.root_dir.as_ref().context("unpacker root handle closed")?;
+        let root_dir = self
+            .root_dir
+            .as_ref()
+            .context("unpacker root handle closed")?;
         let slab_end = slab_offset
             .checked_add(data.len() as u64)
             .context("slab write offset overflow")?;
@@ -7679,10 +8367,18 @@ impl Drop for MultiFileUnpacker {
         if let Some(root_dir) = self.root_dir.take() {
             for staged in self.staged_replacements.iter().rev() {
                 if !staged.published {
-                    unlink_created_file_rel_checked(&root_dir, &staged.tmp_comps, staged.staged_file_id);
+                    unlink_created_file_rel_checked(
+                        &root_dir,
+                        &staged.tmp_comps,
+                        staged.staged_file_id,
+                    );
                     #[cfg(unix)]
                     if staged.unresolved_published_target {
-                        unlink_created_file_rel_checked(&root_dir, &staged.target_comps, staged.staged_file_id);
+                        unlink_created_file_rel_checked(
+                            &root_dir,
+                            &staged.target_comps,
+                            staged.staged_file_id,
+                        );
                     }
                 }
             }
@@ -7693,7 +8389,8 @@ impl Drop for MultiFileUnpacker {
                 || !self.pending_created_dir_chmods.is_empty()
                 || self.pending_root_chmod;
             #[cfg(windows)]
-            let keep_published_dirs = self.win_members_published || !self.pending_win_backups.is_empty();
+            let keep_published_dirs =
+                self.win_members_published || !self.pending_win_backups.is_empty();
             #[cfg(not(any(unix, windows)))]
             let keep_published_dirs = false;
             if !keep_published_dirs {

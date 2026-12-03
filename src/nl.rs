@@ -26,7 +26,10 @@ pub fn format_resolved_command(args: &[String]) -> String {
             let shell_safe = !a.is_empty()
                 && a.bytes().all(|b| {
                     b.is_ascii_alphanumeric()
-                        || matches!(b, b'_' | b'-' | b'.' | b'/' | b':' | b'=' | b',' | b'@' | b'%' | b'+')
+                        || matches!(
+                            b,
+                            b'_' | b'-' | b'.' | b'/' | b':' | b'=' | b',' | b'@' | b'%' | b'+'
+                        )
                 });
             if shell_safe {
                 a.clone()
@@ -44,7 +47,10 @@ pub(crate) fn format_powershell_arg(a: &str) -> String {
     let shell_safe = !a.is_empty()
         && a.bytes().all(|b| {
             b.is_ascii_alphanumeric()
-                || matches!(b, b'_' | b'-' | b'.' | b'/' | b'\\' | b':' | b'=' | b',' | b'+')
+                || matches!(
+                    b,
+                    b'_' | b'-' | b'.' | b'/' | b'\\' | b':' | b'=' | b',' | b'+'
+                )
         });
     if shell_safe {
         a.to_string()
@@ -65,7 +71,10 @@ pub(crate) fn format_powershell_ps51_arg(a: &str) -> String {
     let shell_safe = !a.is_empty()
         && a.bytes().all(|b| {
             b.is_ascii_alphanumeric()
-                || matches!(b, b'_' | b'-' | b'.' | b'/' | b'\\' | b':' | b'=' | b',' | b'+')
+                || matches!(
+                    b,
+                    b'_' | b'-' | b'.' | b'/' | b'\\' | b':' | b'=' | b',' | b'+'
+                )
         });
     if shell_safe {
         a.to_string()
@@ -90,7 +99,11 @@ pub(crate) fn format_powershell_ps51_arg(a: &str) -> String {
                 native_safe.push(ch);
             }
         }
-        let final_bs = if ps51_wraps_quotes { bs_run * 2 } else { bs_run };
+        let final_bs = if ps51_wraps_quotes {
+            bs_run * 2
+        } else {
+            bs_run
+        };
         for _ in 0..final_bs {
             native_safe.push('\\');
         }
@@ -166,7 +179,9 @@ fn is_action_verb_token(tok: &str) -> bool {
     if tok.contains('/') || tok.contains('\\') {
         return false;
     }
-    let low = tok.trim_matches(|c: char| c == ',' || c == ';').to_ascii_lowercase();
+    let low = tok
+        .trim_matches(|c: char| c == ',' || c == ';')
+        .to_ascii_lowercase();
     matches!(
         low.as_str(),
         "compress"
@@ -194,8 +209,13 @@ fn is_extract_verb_token(tok: &str) -> bool {
     if tok.contains('/') || tok.contains('\\') {
         return false;
     }
-    let low = tok.trim_matches(|c: char| c == ',' || c == ';').to_ascii_lowercase();
-    matches!(low.as_str(), "decompress" | "extract" | "unpack" | "unzip" | "restore")
+    let low = tok
+        .trim_matches(|c: char| c == ',' || c == ';')
+        .to_ascii_lowercase();
+    matches!(
+        low.as_str(),
+        "decompress" | "extract" | "unpack" | "unzip" | "restore"
+    )
 }
 
 fn is_noun_archive_preceder_word(word: &str) -> bool {
@@ -287,7 +307,10 @@ pub fn parse_natural_tokens(raw_args: &[String]) -> Result<Vec<String>> {
 
 /// Testable variant resolving relative path existence checks against an explicit `base_dir`
 /// instead of mutating the process working directory.
-pub(crate) fn parse_natural_tokens_in_dir(raw_args: &[String], base_dir: &Path) -> Result<Vec<String>> {
+pub(crate) fn parse_natural_tokens_in_dir(
+    raw_args: &[String],
+    base_dir: &Path,
+) -> Result<Vec<String>> {
     let nl_tokens: Vec<NlToken> = if raw_args.len() == 1 {
         tokenize_preserving_quotes(&raw_args[0])?
     } else {
@@ -303,7 +326,9 @@ pub(crate) fn parse_natural_tokens_in_dir(raw_args: &[String], base_dir: &Path) 
     };
 
     if nl_tokens.is_empty() {
-        bail!("empty natural-language request; example: crushgrid do \"compress ./folder as small as possible\"");
+        bail!(
+            "empty natural-language request; example: crushgrid do \"compress ./folder as small as possible\""
+        );
     }
 
     let leading_verb_idx = (0..nl_tokens.len()).find(|&i| is_action_verb_at(&nl_tokens, i));
@@ -347,7 +372,8 @@ pub(crate) fn parse_natural_tokens_in_dir(raw_args: &[String], base_dir: &Path) 
             input_reserved_idxs.push(r_idx);
         }
     }
-    let input_hit = extract_input_path(&nl_tokens, leading_verb_idx, &input_reserved_idxs, base_dir);
+    let input_hit =
+        extract_input_path(&nl_tokens, leading_verb_idx, &input_reserved_idxs, base_dir);
     let input_path = input_hit.as_ref().map(|(_, p)| p.clone());
     let input_idx = input_hit.as_ref().map(|(idx, _)| *idx);
 
@@ -393,14 +419,23 @@ pub(crate) fn parse_natural_tokens_in_dir(raw_args: &[String], base_dir: &Path) 
         .iter()
         .enumerate()
         .filter(|(idx, t)| {
-            if input_idx == Some(*idx) || output_idx == Some(*idx) || cpu_idx == Some(*idx) || mem_idx == Some(*idx) || exclude_idxs.contains(idx) {
+            if input_idx == Some(*idx)
+                || output_idx == Some(*idx)
+                || cpu_idx == Some(*idx)
+                || mem_idx == Some(*idx)
+                || exclude_idxs.contains(idx)
+            {
                 return false;
             }
             // Keep quoted non-operands out of action-word detection (e.g. `pack ./data "inspect"`),
             // while still allowing them in earlier operand extraction.
             !t.explicit_quote && !looks_like_path(t.text.as_str())
         })
-        .map(|(_, t)| t.text.trim_matches(|c: char| c == ',' || c == ';').to_ascii_lowercase())
+        .map(|(_, t)| {
+            t.text
+                .trim_matches(|c: char| c == ',' || c == ';')
+                .to_ascii_lowercase()
+        })
         .filter(|t| !t.is_empty())
         .collect();
     let prose = prose_words.join(" ");
@@ -409,16 +444,44 @@ pub(crate) fn parse_natural_tokens_in_dir(raw_args: &[String], base_dir: &Path) 
     let is_doctor = has_word(&prose_words, &["doctor", "diagnose", "health"])
         || contains_phrase(&prose, &["check system", "system check"]);
     let is_init = has_word(&prose_words, &["init"])
-        || contains_phrase(&prose, &["setup cluster", "configure cluster", "create config"]);
+        || contains_phrase(
+            &prose,
+            &["setup cluster", "configure cluster", "create config"],
+        );
     let is_net_bench = contains_phrase(
         &prose,
-        &["net bench", "net-bench", "network speed", "bandwidth test", "test network", "wire speed"],
+        &[
+            "net bench",
+            "net-bench",
+            "network speed",
+            "bandwidth test",
+            "test network",
+            "wire speed",
+        ],
     );
     let is_bench = !is_net_bench
-        && (has_word(&prose_words, &["benchmark", "bench"]) || contains_phrase(&prose, &["compare speed"]));
+        && (has_word(&prose_words, &["benchmark", "bench"])
+            || contains_phrase(&prose, &["compare speed"]));
     let is_probe = has_word(&prose_words, &["probe"])
-        || contains_phrase(&prose, &["check nodes", "check cluster", "list nodes", "show devices", "check devices"]);
-    let is_worker = contains_phrase(&prose, &["start worker", "run worker", "join cluster", "listen as worker"]);
+        || contains_phrase(
+            &prose,
+            &[
+                "check nodes",
+                "check cluster",
+                "list nodes",
+                "show devices",
+                "check devices",
+            ],
+        );
+    let is_worker = contains_phrase(
+        &prose,
+        &[
+            "start worker",
+            "run worker",
+            "join cluster",
+            "listen as worker",
+        ],
+    );
     let is_decompress_verb = has_word(&prose_words, &["decompress"]);
     let has_open_archive_phrase = prose_words.iter().enumerate().any(|(i, w)| {
         w == "open"
@@ -451,7 +514,10 @@ pub(crate) fn parse_natural_tokens_in_dir(raw_args: &[String], base_dir: &Path) 
             && input_path.is_some());
 
     let want_local = has_word(&prose_words, &["locally"])
-        || contains_phrase(&prose, &["only local", "local only", "this pc only", "without remote"]);
+        || contains_phrase(
+            &prose,
+            &["only local", "local only", "this pc only", "without remote"],
+        );
 
     if is_doctor && !is_compress && !is_extract {
         return Ok(vec!["doctor".into()]);
@@ -476,13 +542,23 @@ pub(crate) fn parse_natural_tokens_in_dir(raw_args: &[String], base_dir: &Path) 
     }
 
     let want_pick = has_word(&prose_words, &["pick", "interactive"])
-        || contains_phrase(&prose, &["choose device", "select device", "choose devices", "select devices"]);
+        || contains_phrase(
+            &prose,
+            &[
+                "choose device",
+                "select device",
+                "choose devices",
+                "select devices",
+            ],
+        );
     let want_list = has_word(&prose_words, &["list", "files", "contents"]);
 
     if is_worker {
         let mut args = vec!["worker".to_string()];
         if let Some(ref c) = cpu_spec {
-            let max_t = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
+            let max_t = std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(4);
             let resolved = if let Some(pct) = c.strip_suffix('%') {
                 pct.parse::<usize>()
                     .ok()
@@ -503,7 +579,8 @@ pub(crate) fn parse_natural_tokens_in_dir(raw_args: &[String], base_dir: &Path) 
     }
 
     if is_inspect {
-        let inp = input_path.ok_or_else(|| anyhow::anyhow!("could not find an archive path to inspect"))?;
+        let inp = input_path
+            .ok_or_else(|| anyhow::anyhow!("could not find an archive path to inspect"))?;
         let mut args = vec!["inspect".into(), inp];
         if want_list {
             args.push("--list".into());
@@ -512,7 +589,8 @@ pub(crate) fn parse_natural_tokens_in_dir(raw_args: &[String], base_dir: &Path) 
     }
 
     if is_extract {
-        let inp = input_path.ok_or_else(|| anyhow::anyhow!("could not find an archive path to extract"))?;
+        let inp = input_path
+            .ok_or_else(|| anyhow::anyhow!("could not find an archive path to extract"))?;
         let lower_inp = inp.to_ascii_lowercase();
         let resolved_inp = if Path::new(&inp).is_absolute() {
             Path::new(&inp).to_path_buf()
@@ -537,7 +615,13 @@ pub(crate) fn parse_natural_tokens_in_dir(raw_args: &[String], base_dir: &Path) 
                 args.push(out);
             }
         }
-        append_common_resource_flags(&mut args, cpu_spec.as_deref(), mem_spec.as_deref(), want_pick, want_local);
+        append_common_resource_flags(
+            &mut args,
+            cpu_spec.as_deref(),
+            mem_spec.as_deref(),
+            want_pick,
+            want_local,
+        );
         return Ok(args);
     }
 
@@ -560,7 +644,10 @@ pub(crate) fn parse_natural_tokens_in_dir(raw_args: &[String], base_dir: &Path) 
             "bench"
         } else if resolved_inp.is_dir()
             || has_verb_archive
-            || has_word(&prose_words, &["folder", "directory", "dir", "backup", "pack"])
+            || has_word(
+                &prose_words,
+                &["folder", "directory", "dir", "backup", "pack"],
+            )
             || (!resolved_inp.is_file() && !has_file_extension(&inp))
         {
             "pack"
@@ -569,7 +656,9 @@ pub(crate) fn parse_natural_tokens_in_dir(raw_args: &[String], base_dir: &Path) 
         };
 
         if sub == "bench" && want_pick {
-            bail!("--pick is not supported for 'bench'; use pack, unpack, compress, or decompress instead");
+            bail!(
+                "--pick is not supported for 'bench'; use pack, unpack, compress, or decompress instead"
+            );
         }
         if sub == "bench" && output_path.is_some() {
             bail!(
@@ -604,7 +693,13 @@ pub(crate) fn parse_natural_tokens_in_dir(raw_args: &[String], base_dir: &Path) 
                 }
             }
         }
-        append_common_resource_flags(&mut args, cpu_spec.as_deref(), mem_spec.as_deref(), want_pick, want_local);
+        append_common_resource_flags(
+            &mut args,
+            cpu_spec.as_deref(),
+            mem_spec.as_deref(),
+            want_pick,
+            want_local,
+        );
         return Ok(args);
     }
 
@@ -639,7 +734,12 @@ fn append_common_resource_flags(
 fn detect_preset(prose: &str, words: &[String]) -> Option<&'static str> {
     if contains_phrase(
         prose,
-        &["as small as possible", "max compression", "best ratio", "highest compression"],
+        &[
+            "as small as possible",
+            "max compression",
+            "best ratio",
+            "highest compression",
+        ],
     ) || has_word(words, &["maximum", "smallest", "ultra", "extreme"])
     {
         Some("max")
@@ -726,7 +826,8 @@ fn token_operand(tok: &NlToken) -> &str {
 }
 
 fn token_has_separator_comma(tok: &NlToken) -> bool {
-    tok.trailing_comma || (!tok.preserve_punctuation && !tok.explicit_quote && tok.text.ends_with(','))
+    tok.trailing_comma
+        || (!tok.preserve_punctuation && !tok.explicit_quote && tok.text.ends_with(','))
 }
 
 fn tokenize_preserving_quotes(s: &str) -> Result<Vec<NlToken>> {
@@ -805,7 +906,8 @@ fn tokenize_preserving_quotes(s: &str) -> Result<Vec<NlToken>> {
 }
 
 fn normalize_resource_unit_token(text: &str) -> String {
-    text.trim_end_matches([',', ';', '.', ':']).to_ascii_lowercase()
+    text.trim_end_matches([',', ';', '.', ':'])
+        .to_ascii_lowercase()
 }
 
 fn extract_cpu_spec(tokens: &[NlToken], skip_idxs: &[usize]) -> Result<Option<(usize, String)>> {
@@ -814,7 +916,10 @@ fn extract_cpu_spec(tokens: &[NlToken], skip_idxs: &[usize]) -> Result<Option<(u
             continue;
         }
         let next = normalize_resource_unit_token(&tokens[i + 1].text);
-        if matches!(next.as_str(), "cpu" | "threads" | "thread" | "cores" | "core") {
+        if matches!(
+            next.as_str(),
+            "cpu" | "threads" | "thread" | "cores" | "core"
+        ) {
             let v = token_operand(&tokens[i]);
             let explicit_cpu_clause = is_explicit_resource_clause_at(tokens, i);
             if let Some(pct) = v.strip_suffix('%') {
@@ -826,7 +931,9 @@ fn extract_cpu_spec(tokens: &[NlToken], skip_idxs: &[usize]) -> Result<Option<(u
                     ),
                 }
             } else if !v.is_empty()
-                && ((v.chars().all(|c| c.is_ascii_digit() || c == '-' || c == '.' || c == '+')
+                && ((v
+                    .chars()
+                    .all(|c| c.is_ascii_digit() || c == '-' || c == '.' || c == '+')
                     && v.chars().any(|c| c.is_ascii_digit()))
                     || (explicit_cpu_clause
                         && !tokens[i].explicit_quote
@@ -850,9 +957,7 @@ fn is_bare_to_mem_limit_operand(tokens: &[NlToken], cand_idx: usize, skip_idxs: 
         return false;
     }
     let unit_idx = cand_idx + 1;
-    if unit_idx >= tokens.len()
-        || skip_idxs.contains(&unit_idx)
-        || tokens[unit_idx].explicit_quote
+    if unit_idx >= tokens.len() || skip_idxs.contains(&unit_idx) || tokens[unit_idx].explicit_quote
     {
         return false;
     }
@@ -921,11 +1026,48 @@ fn extract_mem_spec(tokens: &[NlToken], skip_idxs: &[usize]) -> Result<Option<(u
 }
 
 const NON_OUTPUT_WORDS: &[&str] = &[
-    "small", "smallest", "possible", "fast", "fastest", "max", "maximum", "balanced", "high",
-    "highest", "compact", "ultra", "best", "extreme", "tight", "default", "normal", "locally",
-    "local", "a", "an", "the", "my", "this", "all", "speed", "size", "ratio", "compression",
-    "save", "reduce", "shrink", "compress", "keep", "make", "avoid", "prevent", "test", "verify",
-    "check", "free", "improve",
+    "small",
+    "smallest",
+    "possible",
+    "fast",
+    "fastest",
+    "max",
+    "maximum",
+    "balanced",
+    "high",
+    "highest",
+    "compact",
+    "ultra",
+    "best",
+    "extreme",
+    "tight",
+    "default",
+    "normal",
+    "locally",
+    "local",
+    "a",
+    "an",
+    "the",
+    "my",
+    "this",
+    "all",
+    "speed",
+    "size",
+    "ratio",
+    "compression",
+    "save",
+    "reduce",
+    "shrink",
+    "compress",
+    "keep",
+    "make",
+    "avoid",
+    "prevent",
+    "test",
+    "verify",
+    "check",
+    "free",
+    "improve",
 ];
 
 fn is_exclude_cue(word: &str) -> bool {
@@ -1001,7 +1143,10 @@ fn is_bare_to_continuation(tokens: &[NlToken], next_idx: usize) -> bool {
             .text
             .trim_end_matches(',')
             .to_ascii_lowercase();
-        if matches!(w2.as_str(), "verify" | "verified" | "check" | "test" | "list") {
+        if matches!(
+            w2.as_str(),
+            "verify" | "verified" | "check" | "test" | "list"
+        ) {
             return true;
         }
     }
@@ -1122,8 +1267,10 @@ fn compute_exclusion_tail_continuations(tokens: &[NlToken]) -> Vec<bool> {
                 dp[next_idx] = true;
                 continue;
             }
-            if matches!(tokens[next_idx].text.to_ascii_lowercase().as_str(), "and" | "&")
-                && next_idx + 1 < tokens.len()
+            if matches!(
+                tokens[next_idx].text.to_ascii_lowercase().as_str(),
+                "and" | "&"
+            ) && next_idx + 1 < tokens.len()
             {
                 let item = &tokens[next_idx + 1];
                 let item_op = token_operand(item);
@@ -1237,8 +1384,10 @@ fn collect_unambiguous_output_target_idxs(
                 continue;
             }
             let cl = cand.to_ascii_lowercase();
-            let quoted_dest_ok = allow_bare_to && tokens[cand_idx].explicit_quote && !cand.is_empty();
-            let allow_local_dir_tail = allow_bare_to && is_bare_to_continuation(tokens, cand_idx + 1);
+            let quoted_dest_ok =
+                allow_bare_to && tokens[cand_idx].explicit_quote && !cand.is_empty();
+            let allow_local_dir_tail =
+                allow_bare_to && is_bare_to_continuation(tokens, cand_idx + 1);
             let is_purpose_word = is_unquoted_to_purpose_word(&cl, allow_local_dir_tail);
             let tail_ok = allow_bare_to
                 && !cand.is_empty()
@@ -1264,7 +1413,11 @@ fn collect_unambiguous_output_target_idxs(
         };
         if dest_idx < tokens.len()
             && !exclude_idxs.contains(&dest_idx)
-            && !is_rejected_unquoted_option_dest(&w, &tokens[dest_idx], token_operand(&tokens[dest_idx]))
+            && !is_rejected_unquoted_option_dest(
+                &w,
+                &tokens[dest_idx],
+                token_operand(&tokens[dest_idx]),
+            )
         {
             out.push(dest_idx);
         }
@@ -1288,7 +1441,11 @@ fn extract_output_path_by_cues(
             let att = raw_att
                 .strip_prefix('"')
                 .and_then(|s| s.strip_suffix('"'))
-                .or_else(|| raw_att.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
+                .or_else(|| {
+                    raw_att
+                        .strip_prefix('\'')
+                        .and_then(|s| s.strip_suffix('\''))
+                })
                 .unwrap_or(raw_att);
             if att.is_empty() {
                 bail!("missing output destination after '--output=' in natural-language request");
@@ -1301,7 +1458,10 @@ fn extract_output_path_by_cues(
                 && !reserved_idxs.contains(&(i + 1))
                 && !tokens[i + 1].explicit_quote
                 && tokens[i + 1].text.eq_ignore_ascii_case("to");
-            (matches!(w.as_str(), "into" | "output" | "-o" | "--output"), two_word)
+            (
+                matches!(w.as_str(), "into" | "output" | "-o" | "--output"),
+                two_word,
+            )
         } else {
             (matches!(w.as_str(), "to" | "as"), false)
         };
@@ -1309,7 +1469,11 @@ fn extract_output_path_by_cues(
             continue;
         }
         let dest_idx = if is_output_to { i + 2 } else { i + 1 };
-        let cue_label = if is_output_to { "output to" } else { tokens[i].text.as_str() };
+        let cue_label = if is_output_to {
+            "output to"
+        } else {
+            tokens[i].text.as_str()
+        };
         if dest_idx >= tokens.len() || reserved_idxs.contains(&dest_idx) {
             if explicit_only {
                 bail!(
@@ -1344,8 +1508,10 @@ fn extract_output_path_by_cues(
         // Honor explicit extraction destination `extract <arc> to <dir>` (including `local` or any
         // nonempty quoted operand before trailing prose) BEFORE stop-word rejection, while keeping
         // unquoted purpose clauses ("to save space", "to verify locally") rejected.
-        let quoted_dest_ok = w == "to" && allow_bare_to && tokens[dest_idx].explicit_quote && !cand.is_empty();
-        let allow_local_dir_tail = w == "to" && allow_bare_to && is_bare_to_continuation(tokens, dest_idx + 1);
+        let quoted_dest_ok =
+            w == "to" && allow_bare_to && tokens[dest_idx].explicit_quote && !cand.is_empty();
+        let allow_local_dir_tail =
+            w == "to" && allow_bare_to && is_bare_to_continuation(tokens, dest_idx + 1);
         let is_non_output_word = is_unquoted_to_purpose_word(&cl, allow_local_dir_tail);
         let tail_ok = w == "to"
             && allow_bare_to
@@ -1556,12 +1722,19 @@ fn is_resource_value_at(tokens: &[NlToken], idx: usize) -> bool {
         return false;
     }
     let next = normalize_resource_unit_token(&tokens[idx + 1].text);
-    if matches!(next.as_str(), "cpu" | "threads" | "thread" | "cores" | "core") {
+    if matches!(
+        next.as_str(),
+        "cpu" | "threads" | "thread" | "cores" | "core"
+    ) {
         if let Some(pct) = v.strip_suffix('%') {
-            return !pct.is_empty() && pct.chars().all(|c| c.is_ascii_digit() || c == '-' || c == '.' || c == '+');
+            return !pct.is_empty()
+                && pct
+                    .chars()
+                    .all(|c| c.is_ascii_digit() || c == '-' || c == '.' || c == '+');
         }
         return v.chars().any(|c| c.is_ascii_digit())
-            && v.chars().all(|c| c.is_ascii_digit() || c == '-' || c == '.' || c == '+');
+            && v.chars()
+                .all(|c| c.is_ascii_digit() || c == '-' || c == '.' || c == '+');
     }
     if matches!(next.as_str(), "ram" | "memory" | "mem") {
         return is_valid_mem_size_token(v) || is_mem_value_candidate(v);
@@ -1575,9 +1748,8 @@ fn extract_input_path(
     reserved_idxs: &[usize],
     base_dir: &Path,
 ) -> Option<(usize, String)> {
-    let is_reserved = |idx: usize| -> bool {
-        leading_verb_idx == Some(idx) || reserved_idxs.contains(&idx)
-    };
+    let is_reserved =
+        |idx: usize| -> bool { leading_verb_idx == Some(idx) || reserved_idxs.contains(&idx) };
     let path_exists = |s: &str| -> bool {
         if Path::new(s).is_absolute() {
             Path::new(s).exists()
