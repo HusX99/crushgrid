@@ -1,0 +1,9 @@
+index.html linguist-vendored
+site/** linguist-vendored
+packaging/** linguist-vendored
+flake.nix linguist-vendored
+Dockerfile linguist-vendored
+.dockerignore linguist-vendored
+renovate.json linguist-vendored
+deny.toml linguist-vendored
+.gitleaks.toml linguist-vendored

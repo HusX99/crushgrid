@@ -1,0 +1,54 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+
+language: "en-US"
+tone_instructions: "Be direct, technical, and evidence-based. Cite exact line numbers and concrete failure scenarios rather than stylistic nitpicks."
+early_access: false
+enable_free_tier: true
+
+reviews:
+  profile: "assertive"
+  high_level_summary: true
+  review_status: true
+  collapse_walkthrough: false
+  poem: false
+  auto_review:
+    enabled: true
+    drafts: false
+  slop_detection:
+    enabled: true
+  path_filters:
+    - "!target/**"
+    - "!**/target/**"
+    - "!**/*.sqz"
+  path_instructions:
+    - path: "src/**/*.rs"
+      instructions: "Audit Rust 2024 memory/thread safety, integer overflow/truncation in slab/codec/container framing, path traversal resistance during archive unpack, AEAD nonce/key handling in cluster protocol, bounded memory enforcement, and zero unwrap/expect panics on untrusted network or archive input."
+    - path: "scripts/**/*.{sh,ps1}"
+      instructions: "Verify POSIX/bash quoting, strict error handling (set -euo pipefail), safe temp/config path handling, and idempotent tuning behavior."
+    - path: ".github/workflows/**/*.yml"
+      instructions: "Verify Rust clippy -D warnings, cargo test checks, shellcheck validation, release matrix correctness, least-privilege workflow permissions, no secrets.* inside if expressions, verified action tags, Trivy/SBOM/Cosign/SLSA attestation integrity, and zero Python dependencies."
+    - path: ".circleci/**"
+      instructions: "Verify multi-distro container matrix parity (Debian, Ubuntu, Fedora, Rocky, Alpine), static musl binary verification, LGPL-3.0 notice checks in both /usr/share/doc and /usr/share/licenses, and zero Python dependencies."
+    - path: "packaging/**"
+      instructions: "Verify MIT + LGPL-3.0-only (bundled libbzip3) license compliance, accurate SHA-256 checksums, valid nFPM/Homebrew/Scoop/AUR/OCI manifests, non-root runtime permissions in Dockerfile.oci, and preserved /usr/share/licenses/crushgrid notices."
+    - path: "Dockerfile"
+      instructions: "Verify multi-stage Alpine musl static build with host-dyn/target-static RUSTC_WRAPPER for libbzip3-sys bindgen, gcr.io/distroless/static-debian12:nonroot runtime, non-root USER, OCI labels, and full LGPL-3.0 notices under /usr/share/licenses/crushgrid."
+    - path: "deny.toml"
+      instructions: "Verify valid cargo-deny v2 schema, strict crates.io-only sources, no wildcard dependencies, and explicit LGPL-3.0-only / GPL-3.0-only allowance documented for statically bundled bzip3 / libbzip3-sys."
+    - path: "renovate.json"
+      instructions: "Verify valid Renovate JSON schema, osvVulnerabilityAlerts enabled, Monday weekly schedule, and grouped packageRules for Cargo, GitHub Actions, and Linux/distroless Docker base images."
+  tools:
+    clippy:
+      enabled: true
+    actionlint:
+      enabled: true
+    gitleaks:
+      enabled: true
+    shellcheck:
+      enabled: true
+    ruff:
+      enabled: false
+    pylint:
+      enabled: false
+    flake8:
+      enabled: false

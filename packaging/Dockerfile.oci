@@ -1,0 +1,39 @@
+# syntax=docker/dockerfile:1.7
+# Ultra-fast CI multi-arch OCI Dockerfile consuming prebuilt static musl binaries
+# Expected build context layout:
+#   musl-bin-amd64/crushgrid
+#   musl-bin-arm64/crushgrid
+#   LICENSE
+#   THIRD_PARTY_NOTICES.md
+#   LICENSES/*.txt
+
+FROM gcr.io/distroless/static-debian12:nonroot
+
+ARG TARGETARCH
+ARG VERSION="1.2.0"
+ARG REVISION=""
+ARG CREATED=""
+
+LABEL org.opencontainers.image.title="CrushGrid" \
+      org.opencontainers.image.description="Distributed multi-node compression and archival CLI (Zstd, Bzip3, PPMd, LZMA2+BCJ, LZ4) with BLAKE3 dedup and AES-256-GCM" \
+      org.opencontainers.image.url="https://github.com/HusX99/crushgrid" \
+      org.opencontainers.image.source="https://github.com/HusX99/crushgrid" \
+      org.opencontainers.image.documentation="https://husx99.github.io/crushgrid/" \
+      org.opencontainers.image.vendor="HusX99" \
+      org.opencontainers.image.licenses="MIT AND LGPL-3.0-only" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.created="${CREATED}"
+
+COPY --chmod=0755 musl-bin-${TARGETARCH}/crushgrid /usr/local/bin/crushgrid
+
+# Preserve full MIT + LGPL-3.0-only (bundled libbzip3) and third-party license notices
+# (omit --chmod=0644 here so BuildKit keeps 0755 traverse bits on created directories for nonroot)
+COPY LICENSE /usr/share/licenses/crushgrid/LICENSE
+COPY THIRD_PARTY_NOTICES.md /usr/share/licenses/crushgrid/THIRD_PARTY_NOTICES.md
+COPY LICENSES/*.txt /usr/share/licenses/crushgrid/LICENSES/
+
+USER nonroot:nonroot
+
+ENTRYPOINT ["/usr/local/bin/crushgrid"]
+CMD ["--help"]

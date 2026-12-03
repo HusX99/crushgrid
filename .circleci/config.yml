@@ -1,0 +1,292 @@
+# CircleCI v2.1 configuration — Hybrid Multi-Distro Docker Verification Matrix
+version: 2.1
+
+commands:
+  smoke-test-roundtrip:
+    description: Verify installed crushgrid binary, LGPL-3.0 notices, and pack/unpack BLAKE3 round-trip
+    steps:
+      - run:
+          name: Verify crushgrid version, LGPL-3.0 notices, and pack/unpack round-trip
+          shell: /bin/sh -eu
+          command: |
+            crushgrid --version
+            test -f /usr/share/licenses/crushgrid/LICENSE
+            test -f /usr/share/licenses/crushgrid/THIRD_PARTY_NOTICES.md
+            test -f /usr/share/licenses/crushgrid/LICENSES/LGPL-3.0.txt
+            test -f /usr/share/licenses/crushgrid/LICENSES/GPL-3.0.txt
+            mkdir -p /tmp/smoke-in/sub
+            seq 1 5000 | sed 's/^/CrushGrid multi-distro smoke test line /' > /tmp/smoke-in/text.txt
+            printf 'deterministic-nested-payload-0123456789\n' > /tmp/smoke-in/sub/nested.txt
+            crushgrid pack /tmp/smoke-in --local --preset small -o /tmp/smoke.sqz
+            crushgrid inspect /tmp/smoke.sqz --list
+            crushgrid unpack /tmp/smoke.sqz --local -o /tmp/smoke-out
+            h1="$(sha256sum /tmp/smoke-in/text.txt | awk '{print $1}')"
+            h2="$(sha256sum /tmp/smoke-out/text.txt | awk '{print $1}')"
+            h3="$(sha256sum /tmp/smoke-in/sub/nested.txt | awk '{print $1}')"
+            h4="$(sha256sum /tmp/smoke-out/sub/nested.txt | awk '{print $1}')"
+            test "$h1" = "$h2"
+            test "$h3" = "$h4"
+            echo "ROUNDTRIP_OK sha256=${h1}"
+
+jobs:
+  build-and-verify:
+    machine:
+      image: ubuntu-2404:current
+    resource_class: large
+    steps:
+      - checkout
+
+      - run:
+          name: Install host build tools, ShellCheck, and Rust stable toolchain
+          command: |
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends build-essential pkg-config libclang-dev shellcheck file
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable --component clippy,rustfmt
+            echo 'export PATH="$HOME/.cargo/bin:$PATH"' >> "$BASH_ENV"
+
+      - restore_cache:
+          keys:
+            - crushgrid-cargo-v2-{{ checksum "Cargo.lock" }}
+            - crushgrid-cargo-v2-
+
+      - run:
+          name: Lint shell scripts, formatting, Clippy (-D warnings), and release tests
+          command: |
+            bash -n scripts/tune-linux.sh
+            shellcheck -S warning scripts/tune-linux.sh
+            cargo fmt --all -- --check
+            cargo clippy --locked --all-targets -- -D warnings
+            cargo test --locked --release
+
+      - run:
+          name: Build static x86_64-unknown-linux-musl CLI inside alpine:3.21
+          command: |
+            mkdir -p /tmp/cg-musl-target /tmp/cg-musl-cargo /tmp/workspace/bin
+            printf '%s\n' \
+              '#!/bin/sh' \
+              'rustc="$1"; shift' \
+              'for arg in "$@"; do' \
+              '  case "$arg" in' \
+              '    --target|--target=*|-vV|--version|--print|--print=*) exec "$rustc" "$@" ;;' \
+              '  esac' \
+              'done' \
+              'exec "$rustc" "$@" -C target-feature=-crt-static' \
+              > /tmp/cg-musl-cargo/rustc-host-dyn.sh
+            chmod +x /tmp/cg-musl-cargo/rustc-host-dyn.sh
+            docker run --rm \
+              -v "$PWD:/src:ro" \
+              -v /tmp/cg-musl-target:/target \
+              -v /tmp/cg-musl-cargo:/cargo \
+              -e CARGO_HOME=/cargo \
+              -e RUSTUP_HOME=/cargo/rustup \
+              -e CARGO_TARGET_DIR=/target \
+              -e RUSTC_WRAPPER=/cargo/rustc-host-dyn.sh \
+              -e LIBCLANG_PATH=/usr/lib \
+              -e RUSTFLAGS="-C target-feature=+crt-static" \
+              -w /src \
+              alpine:3.21 sh -euxc '
+                apk add --no-cache build-base musl-dev clang19-dev clang19-libclang pkgconf curl ca-certificates file
+                if [ ! -x /cargo/bin/cargo ]; then
+                  curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable --no-modify-path
+                fi
+                export PATH="/cargo/bin:$PATH"
+                rustup target add x86_64-unknown-linux-musl
+                cargo build --locked --release --target x86_64-unknown-linux-musl
+                file /target/x86_64-unknown-linux-musl/release/crushgrid
+                file /target/x86_64-unknown-linux-musl/release/crushgrid | grep -qiE "statically linked|static-pie linked"
+                /target/x86_64-unknown-linux-musl/release/crushgrid --version
+              '
+            cp /tmp/cg-musl-target/x86_64-unknown-linux-musl/release/crushgrid /tmp/workspace/bin/crushgrid
+            chmod 0755 /tmp/workspace/bin/crushgrid
+            file /tmp/workspace/bin/crushgrid
+            ldd /tmp/workspace/bin/crushgrid 2>&1 || true
+
+      - run:
+          name: Package .deb, .rpm, .apk (nFPM v2.49.0) and static tarball with LGPL-3.0 notices
+          command: |
+            mkdir -p /tmp/nfpm /tmp/workspace/dist
+            NFPM_URL="https://github.com/goreleaser/nfpm/releases/download/v2.49.0/nfpm_2.49.0_Linux_x86_64.tar.gz"
+            NFPM_SHA256="2afaa5ffb5e3493402e31e7c67a5a1fb42133e3f66fc315ca0051934125561c7"
+            curl -fsSL "$NFPM_URL" -o /tmp/nfpm/nfpm.tar.gz
+            echo "${NFPM_SHA256}  /tmp/nfpm/nfpm.tar.gz" | sha256sum -c -
+            tar -xzf /tmp/nfpm/nfpm.tar.gz -C /tmp/nfpm nfpm
+            VERSION="$(awk -F'"' '/^version =/{print $2; exit}' Cargo.toml)"
+            for pkg in deb rpm apk; do
+              VERSION="$VERSION" ARCH=amd64 CRUSHGRID_BIN=/tmp/workspace/bin/crushgrid \
+                /tmp/nfpm/nfpm package -f packaging/nfpm.yaml -p "$pkg" -t /tmp/workspace/dist/
+            done
+            stage="/tmp/cg-stage-musl"
+            rm -rf "$stage"
+            mkdir -p "$stage/LICENSES"
+            cp /tmp/workspace/bin/crushgrid "$stage/crushgrid"
+            cp LICENSE THIRD_PARTY_NOTICES.md "$stage/"
+            cp LICENSES/*.txt "$stage/LICENSES/"
+            tar -czf /tmp/workspace/dist/crushgrid-linux-x86_64-musl.tar.gz -C "$stage" .
+            (
+              cd /tmp/workspace/dist
+              sha256sum crushgrid_*.deb crushgrid-*.rpm crushgrid_*.apk crushgrid-linux-x86_64-musl.tar.gz \
+                | LC_ALL=C sort -k 2 > SHA256SUMS.txt
+              sha256sum -c SHA256SUMS.txt
+            )
+            ls -lh /tmp/workspace/dist
+
+      - save_cache:
+          key: crushgrid-cargo-v2-{{ checksum "Cargo.lock" }}
+          paths:
+            - ~/.cargo/registry
+            - ~/.cargo/git
+
+      - persist_to_workspace:
+          root: /tmp/workspace
+          paths:
+            - dist
+
+      - store_artifacts:
+          path: /tmp/workspace/dist
+          destination: crushgrid-packages
+
+  verify-debian-13:
+    docker:
+      - image: debian:13-slim
+    resource_class: small
+    steps:
+      - run:
+          name: Install workspace prerequisites (ca-certificates, tar, gzip)
+          shell: /bin/sh -eu
+          command: |
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates tar gzip
+      - attach_workspace:
+          at: /tmp/workspace
+      - run:
+          name: Install .deb on Debian 13 (Trixie) and verify doc notices
+          shell: /bin/sh -eu
+          command: |
+            cd /tmp/workspace/dist
+            deb_list="$(dpkg-deb -c ./crushgrid_*_amd64.deb)"
+            printf '%s\n' "$deb_list" | grep -q '/usr/share/doc/crushgrid/LICENSE'
+            printf '%s\n' "$deb_list" | grep -q '/usr/share/doc/crushgrid/THIRD_PARTY_NOTICES.md'
+            printf '%s\n' "$deb_list" | grep -q '/usr/share/doc/crushgrid/LICENSES/LGPL-3.0.txt'
+            apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ./crushgrid_*_amd64.deb
+      - smoke-test-roundtrip
+
+  verify-ubuntu-2404:
+    docker:
+      - image: ubuntu:24.04
+    resource_class: small
+    steps:
+      - run:
+          name: Install workspace prerequisites (ca-certificates, tar, gzip)
+          shell: /bin/sh -eu
+          command: |
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates tar gzip
+      - attach_workspace:
+          at: /tmp/workspace
+      - run:
+          name: Install .deb on Ubuntu 24.04 LTS
+          shell: /bin/sh -eu
+          command: |
+            cd /tmp/workspace/dist
+            deb_list="$(dpkg-deb -c ./crushgrid_*_amd64.deb)"
+            printf '%s\n' "$deb_list" | grep -q 'usr/share/doc/crushgrid/THIRD_PARTY_NOTICES.md'
+            printf '%s\n' "$deb_list" | grep -q 'usr/share/doc/crushgrid/LICENSES/LGPL-3.0.txt'
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ./crushgrid_*_amd64.deb
+            test -f /usr/share/licenses/crushgrid/THIRD_PARTY_NOTICES.md
+            test -f /usr/share/licenses/crushgrid/LICENSES/LGPL-3.0.txt
+      - smoke-test-roundtrip
+
+  verify-fedora-42:
+    docker:
+      - image: fedora:42
+    resource_class: small
+    steps:
+      - run:
+          name: Install workspace prerequisites (ca-certificates, tar, gzip)
+          shell: /bin/sh -eu
+          command: |
+            dnf install -y tar gzip ca-certificates
+      - attach_workspace:
+          at: /tmp/workspace
+      - run:
+          name: Install .rpm on Fedora 42
+          shell: /bin/sh -eu
+          command: |
+            cd /tmp/workspace/dist
+            rpm_list="$(rpm -qlp ./crushgrid-*.x86_64.rpm)"
+            printf '%s\n' "$rpm_list" | grep -q '/usr/share/doc/crushgrid/THIRD_PARTY_NOTICES.md'
+            printf '%s\n' "$rpm_list" | grep -q '/usr/share/doc/crushgrid/LICENSES/LGPL-3.0.txt'
+            dnf install -y --disablerepo='*' ./crushgrid-*.x86_64.rpm
+            test -f /usr/share/doc/crushgrid/THIRD_PARTY_NOTICES.md
+      - smoke-test-roundtrip
+
+  verify-rocky-9:
+    docker:
+      - image: rockylinux:9
+    resource_class: small
+    steps:
+      - run:
+          name: Install workspace prerequisites (ca-certificates, tar, gzip)
+          shell: /bin/sh -eu
+          command: |
+            dnf install -y tar gzip ca-certificates
+      - attach_workspace:
+          at: /tmp/workspace
+      - run:
+          name: Install .rpm on Rocky Linux 9
+          shell: /bin/sh -eu
+          command: |
+            cd /tmp/workspace/dist
+            rpm_list="$(rpm -qlp ./crushgrid-*.x86_64.rpm)"
+            printf '%s\n' "$rpm_list" | grep -q '/usr/share/doc/crushgrid/THIRD_PARTY_NOTICES.md'
+            printf '%s\n' "$rpm_list" | grep -q '/usr/share/doc/crushgrid/LICENSES/LGPL-3.0.txt'
+            dnf install -y --disablerepo='*' ./crushgrid-*.x86_64.rpm
+            test -f /usr/share/doc/crushgrid/THIRD_PARTY_NOTICES.md
+      - smoke-test-roundtrip
+
+  verify-alpine-321:
+    docker:
+      - image: alpine:3.21
+    resource_class: small
+    steps:
+      - run:
+          name: Install workspace prerequisites (ca-certificates, tar, gzip)
+          shell: /bin/sh -eu
+          command: |
+            apk add --no-cache ca-certificates tar gzip
+      - attach_workspace:
+          at: /tmp/workspace
+      - run:
+          name: Install .apk on Alpine 3.21 and confirm static ELF binary
+          shell: /bin/sh -eu
+          command: |
+            cd /tmp/workspace/dist
+            apk add --no-cache file
+            apk add --allow-untrusted ./crushgrid_*_x86_64.apk
+            file /usr/bin/crushgrid
+            file /usr/bin/crushgrid | grep -qiE 'statically linked|static-pie linked'
+            test -f /usr/share/doc/crushgrid/THIRD_PARTY_NOTICES.md
+            test -f /usr/share/doc/crushgrid/LICENSES/LGPL-3.0.txt
+      - smoke-test-roundtrip
+
+workflows:
+  ci:
+    jobs:
+      - build-and-verify
+      - verify-debian-13:
+          requires:
+            - build-and-verify
+      - verify-ubuntu-2404:
+          requires:
+            - build-and-verify
+      - verify-fedora-42:
+          requires:
+            - build-and-verify
+      - verify-rocky-9:
+          requires:
+            - build-and-verify
+      - verify-alpine-321:
+          requires:
+            - build-and-verify

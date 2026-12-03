@@ -1,8 +1,8 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/crushgrid-hero-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/crushgrid-hero-light.svg" />
-    <img src="assets/crushgrid-hero-light.svg" alt="CrushGrid — Distributed Multi-Node Compression &amp; Archival" width="400" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/crushgrid-emblem-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/crushgrid-emblem-light.svg" />
+    <img src="assets/crushgrid-emblem-light.svg" alt="CrushGrid — Distributed Multi-Node Compression &amp; Archival" width="380" />
   </picture>
 </p>
 
@@ -13,14 +13,20 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/HUSMUS9999/crushgrid/releases"><img src="assets/badges/version.svg" alt="version: 1.1.0" /></a>
+  <a href="https://github.com/HusX99/crushgrid/releases"><img src="assets/badges/version.svg" alt="version: 1.2.0" /></a>
   <a href="docs/ALGORITHMS.md"><img src="assets/badges/codecs.svg" alt="codecs: 6 + auto-slab" /></a>
   <a href="docs/ARCHITECTURE.md"><img src="assets/badges/crypto.svg" alt="crypto: BLAKE3 + AES-GCM" /></a>
-  <a href="#install"><img src="assets/badges/binary.svg" alt="binary: single static" /></a>
+  <a href="#install"><img src="assets/badges/binary.svg" alt="binary: bundled codecs" /></a>
   <a href="LICENSE"><img src="assets/badges/license.svg" alt="license: MIT" /></a>
 </p>
 
-**CrushGrid** *(formerly `squiz-archive`, 100% `.sqz` archive & wire-protocol compatible)* distributes file and directory compression across multiple machines over LAN, Tailscale/WireGuard VPNs, or cloud networks. It compiles to a **single static Rust executable** bundling `libzstd`, `liblzma`, `libbzip3`, pure-Rust `PPMd7`, and `LZ4`, running identically as coordinator or worker on Linux, Windows, and macOS.
+**CrushGrid** *(formerly `squiz-archive`, supports `.sqz` v2 and v3 archives and preserves PSK derivation, though restoration can be prevented by the current 64 MiB slab and 256-component path extraction limits; upgrade coordinators and workers together because older `squiz-archive` releases used an incompatible `HelloServer` handshake)* distributes file and directory compression across multiple machines over LAN, Tailscale/WireGuard VPNs, or cloud networks. It compiles to a **single Rust executable with statically bundled codecs** (`libzstd`, `liblzma`, `libbzip3`, pure-Rust `PPMd7`, and `LZ4`), linking only the host OS C runtime (glibc on Linux `x86_64-unknown-linux-gnu`), and runs identically as coordinator or worker on Linux, Windows, and macOS.
+
+## Problem & Solution
+
+**Problem:** High-ratio archival (`zstd -19`, `xz -6`) saturates a single machine for hours while spare workstations and servers on the same LAN or VPN sit idle. Standard archivers also force one global codec across mixed workloads — leaving ratio on the table across text, executables, and pre-compressed media — and produce monolithic streams that prevent parallel extraction and slab deduplication.
+
+**Solution:** CrushGrid splits datasets into content-classified, `BLAKE3`-deduplicated slabs and distributes compression across `2` to `100+` Linux, Windows, and macOS nodes over `AES-256-GCM`-authenticated TCP using a pull-based work-stealing scheduler. Each slab is automatically routed to the best statically bundled codec (`Bzip3`, `LZMA2+BCJ`, `PPMd7`, `Zstd`, `LZ4`, or raw bypass) inside a seekable `.sqz` v3 archive that extracts in parallel.
 
 ## Features
 
@@ -28,7 +34,7 @@
 - **6 Statically-Bundled Codecs + Per-Slab Auto-Routing** — Inspects each slab automatically: `Bzip3` (BWT+LZP+CM) for text/CSV/code, `LZMA2+BCJ` for x86 executables, `LZMA2`/`Zstd` for mixed data, and zero-copy raw bypass for already-compressed media
 - **BLAKE3 Deduplication & `AES-256-GCM` Framing** — Content-addressed slab deduplication, authenticated encrypted cluster transport, bounded memory ceilings (`ByteBudget`), and `O(1)` parallel random-access extraction
 - **Natural-Language CLI (`do` / `ask`) & Zero-Config Setup** — Express intent in natural language with `--dry-run` preview, run `crushgrid init` for 256-bit CSPRNG `0600` cluster config generation, and verify TCP/RAM/CPU tuning with `doctor` and `probe`
-- **Single Portable Static Binary** — Zero runtime dependencies; identical executable serves as both coordinator (`pack`/`unpack`) and remote `worker`
+- **Single Binary with Bundled Codecs** — All 6 compression codecs are statically bundled into one executable (Linux prebuilt binaries target `x86_64-unknown-linux-gnu` and require a compatible glibc runtime); the same executable serves as both coordinator (`pack`/`unpack`) and remote `worker`
 
 ---
 
@@ -37,17 +43,17 @@
 ### 1. Local Compression & Extraction
 
 ```bash
-# Compress with balanced defaults (creates ./backups.sqz)
-crushgrid pack ./backups
+# Compress locally with balanced defaults (creates ./backups.sqz; skips remote cluster nodes)
+crushgrid pack ./backups --local
 
 # Higher ratio via per-slab automatic codec routing (Bzip3 + LZMA2-BCJ + raw bypass)
-crushgrid pack ./backups --preset small
+crushgrid pack ./backups --local --preset small -o ./backups-small.sqz
 
-# Extract in parallel (creates ./backups)
-crushgrid unpack backups.sqz
+# Extract locally in parallel (creates ./backups-restored)
+crushgrid unpack backups.sqz --local -o ./backups-restored
 
 # Natural-language mode (prints the resolved CLI command; add --dry-run to preview)
-crushgrid do "compress ./logs as small as possible using 50% cpu"
+crushgrid do "compress ./logs locally as small as possible using 50% cpu"
 ```
 
 ### 2. Multi-Node Cluster Setup (`2` to `100+` Hosts)
@@ -81,21 +87,19 @@ Run `crushgrid -h` or `crushgrid <command> -h` for the full CLI reference.
 | **`small`** | Per-slab auto: `Bzip3` (text/CSV), `LZMA2+BCJ` (x86 binaries), `LZMA2 L6` (mixed), raw bypass | High ratio without slow LZMA2-only wall times |
 | **`max`** | Per-slab auto: `Bzip3 16M` (text/code), `LZMA2+BCJ L9` (binaries), `LZMA2 L9` (mixed) | Cold archival storage where smallest size matters |
 
-Power users can override any preset with `--codec zstd|bzip3|ppmd|lzma2|lzma2-bcj|lz4|auto` and `--level N`.
+Power users can pair an explicit codec (`--codec zstd|bzip3|ppmd|lzma2|lzma2-bcj|lz4`) with `--level N` to control the exact compression level. In automatic mode (`--preset small`, `--preset max`, or `--codec auto`), per-slab codec levels are defaults; passing an explicit `--level N` overrides the default for each selected slab codec (clamped to that codec's supported range). Note that `lz4` has no configurable compression level and ignores `--level` even when selected by name.
 
 ---
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    IN["Files / Directories"] --> S["Slab Scanner + Content Classifier + BLAKE3 Dedup"]
-    S --> Q["Pull-Based Credit Scheduler (AIMD + ByteBudget)"]
-    Q -->|"Local Workers"| L["Local Codec Pool (Zstd / Bzip3 / PPMd7 / LZMA2+BCJ / LZ4)"]
-    Q -->|"AES-256-GCM Framed TCP"| W1["Remote Worker Node 1..N"]
-    L --> C[".sqz v3 Seekable Archive (O(1) Parallel Unpack)"]
-    W1 --> C
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/crushgrid-arch-v2-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/crushgrid-arch-v2-light.svg" />
+    <img src="assets/crushgrid-arch-v2-light.svg" alt="CrushGrid Distributed Compression Pipeline Architecture" width="100%" />
+  </picture>
+</p>
 
 ---
 
@@ -150,10 +154,10 @@ Measured live on the same Linux `x86_64` host over an identical `14.71 MiB` dire
 
 ## Install
 
-Download prebuilt binaries from [Releases](https://github.com/HUSMUS9999/crushgrid/releases), or build from source (Rust 1.85+):
+Download prebuilt binaries from [Releases](https://github.com/HusX99/crushgrid/releases), or build from source (requires Rust 1.88+, a C compiler, and `libclang` for `libbzip3-sys` `bindgen`):
 
 ```bash
-git clone https://github.com/HUSMUS9999/crushgrid.git
+git clone https://github.com/HusX99/crushgrid.git
 cd crushgrid
 
 # Native CPU tuning (AVX2 / AVX-512 / AES-NI)
@@ -181,4 +185,6 @@ cargo test
 
 ## License
 
-MIT License — see [LICENSE](LICENSE).
+`crushgrid` application code is MIT-licensed — see [LICENSE](LICENSE).
+
+Prebuilt binaries statically link third-party codecs including `libbzip3` (`LGPL-3.0-only`) — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), [LICENSES/LGPL-3.0.txt](LICENSES/LGPL-3.0.txt), [LICENSES/GPL-3.0.txt](LICENSES/GPL-3.0.txt), and [LICENSES/APACHE-2.0.txt](LICENSES/APACHE-2.0.txt) for bundled dependency licenses and relinking/corresponding-source terms.

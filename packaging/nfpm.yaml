@@ -1,0 +1,63 @@
+# yaml-language-server: $schema=https://nfpm.goreleaser.com/schema.json
+# Usage (from repository root):
+#   VERSION=1.2.0 ARCH=amd64 CRUSHGRID_BIN=target/x86_64-unknown-linux-musl/release/crushgrid \
+#     nfpm package -f packaging/nfpm.yaml -p deb -t dist/
+name: "crushgrid"
+arch: "${ARCH}"
+platform: "linux"
+version: "${VERSION}"
+section: "utils"
+priority: "optional"
+maintainer: "HusX99 <HusX99@users.noreply.github.com>"
+description: |
+  Distributed multi-node compression and archival CLI.
+  CrushGrid splits datasets into content-classified, BLAKE3-deduplicated slabs
+  and distributes compression across local and remote nodes over AES-256-GCM
+  with statically bundled Zstd, Bzip3 (LGPL-3.0-only), PPMd7, LZMA2+BCJ, and LZ4 codecs.
+vendor: "HusX99"
+homepage: "https://github.com/HusX99/crushgrid"
+license: "MIT AND LGPL-3.0-only"
+
+contents:
+  - src: "${CRUSHGRID_BIN}"
+    dst: /usr/bin/crushgrid
+    expand: true
+    file_info:
+      mode: 0755
+
+  - src: LICENSE
+    dst: /usr/share/doc/crushgrid/LICENSE
+    file_info:
+      mode: 0644
+
+  - src: README.md
+    dst: /usr/share/doc/crushgrid/README.md
+    file_info:
+      mode: 0644
+
+  - src: THIRD_PARTY_NOTICES.md
+    dst: /usr/share/doc/crushgrid/THIRD_PARTY_NOTICES.md
+    file_info:
+      mode: 0644
+
+  - src: LICENSES/*.txt
+    dst: /usr/share/doc/crushgrid/LICENSES/
+    file_info:
+      mode: 0644
+
+  # Mirror license notices under /usr/share/licenses/crushgrid/ so LGPL-3.0 notices
+  # remain on disk even in slim/nodocs containers (e.g. debian:13-slim path-exclude /usr/share/doc/*).
+  - src: LICENSE
+    dst: /usr/share/licenses/crushgrid/LICENSE
+    file_info:
+      mode: 0644
+
+  - src: THIRD_PARTY_NOTICES.md
+    dst: /usr/share/licenses/crushgrid/THIRD_PARTY_NOTICES.md
+    file_info:
+      mode: 0644
+
+  - src: LICENSES/*.txt
+    dst: /usr/share/licenses/crushgrid/LICENSES/
+    file_info:
+      mode: 0644
