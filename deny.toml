@@ -1,0 +1,67 @@
+# cargo-deny v2 supply-chain, advisory, license, ban, and source policy for CrushGrid
+# Docs: https://embarkstudios.github.io/cargo-deny/
+
+[graph]
+all-features = false
+no-default-features = false
+
+[output]
+feature-depth = 1
+
+[advisories]
+# Fail on any RustSec security vulnerability or yanked crate; ignore list stays empty by default.
+ignore = []
+
+[licenses]
+confidence-threshold = 0.8
+allow = [
+    # Permissive licenses across CrushGrid and its Rust/C codec dependencies
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "ISC",
+    "Unlicense",
+    "Unicode-3.0",
+    "Zlib",
+
+    # LGPL-3.0 compliance: CrushGrid statically bundles `bzip3` / `libbzip3-sys`
+    # (`LGPL-3.0-only`, which incorporates `GPL-3.0-only`). Every distributed binary,
+    # Linux package, and OCI image ships LICENSE, THIRD_PARTY_NOTICES.md, and
+    # LICENSES/{LGPL-3.0,GPL-3.0}.txt, and GitHub Releases publish
+    # crushgrid-third-party-bzip3-source.tar.gz for LGPL-3.0 Section 4 compliance.
+    "LGPL-3.0-only",
+    "GPL-3.0-only",
+]
+
+[licenses.private]
+ignore = false
+registries = []
+
+[bans]
+# Warn on transitive duplicate versions, deny wildcard version specs
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "all"
+workspace-default-features = "allow"
+external-default-features = "allow"
+allow = []
+deny = []
+skip = []
+skip-tree = []
+
+[sources]
+# Restrict all crate resolution strictly to the official crates.io index
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
+
+[sources.allow-org]
+github = []
+gitlab = []
+bitbucket = []

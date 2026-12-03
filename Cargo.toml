@@ -1,10 +1,11 @@
 [package]
 name = "crushgrid"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2024"
+rust-version = "1.88"
 license = "MIT"
 description = "Distributed multi-node compression and archival CLI (Zstd, Bzip3, PPMd, LZMA2+BCJ, LZ4) with BLAKE3 dedup and AES-256-GCM"
-repository = "https://github.com/HUSMUS9999/crushgrid"
+repository = "https://github.com/HusX99/crushgrid"
 keywords = ["compression", "distributed", "zstd", "bzip3", "lzma2"]
 categories = ["compression", "command-line-utilities", "network-programming"]
 
@@ -22,8 +23,10 @@ sysinfo = "0.33"
 libc = "0.2"
 walkdir = "2.5"
 
-# Compression codecs (libzstd, liblzma, libbzip3 statically bundled; ppmd & lz4 pure Rust)
+# Compression codecs (libzstd, liblzma, libbzip3 statically bundled; ppmd & lz4 pure Rust).
+# Note: `bzip3` / `libbzip3-sys` are LGPL-3.0-only (static bundle requires shipping LGPL-3.0/GPL-3.0 terms & source/relinking offer for binary releases — see `THIRD_PARTY_NOTICES.md`) and run `bindgen` (`libclang` required at build time).
 zstd-safe = { version = "7.2", default-features = false, features = ["std", "arrays", "zstdmt"] }
+zstd-sys = { version = "2.1", default-features = false, features = ["std", "zstdmt", "experimental"] }
 xz2 = { version = "0.1", features = ["static"] }
 bzip3 = { version = "0.13", default-features = false, features = ["bundled"] }
 ppmd-rust = "1"
@@ -32,7 +35,7 @@ lz4_flex = { version = "0.11", default-features = false, features = ["std"] }
 # Cryptography and hashing
 blake3 = { version = "1.5", features = ["rayon"] }
 aes-gcm = "0.10"
-xxhash-rust = { version = "0.8", features = ["xxh3"] }
+xxhash-rust = { version = "0.8", features = ["xxh3", "xxh64"] }
 rand = "0.8"
 
 [profile.release]
@@ -41,3 +44,32 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = true
+
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-{ target }.{ archive-format }"
+bin-dir = "{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.x86_64-unknown-linux-musl]
+pkg-url = "{ repo }/releases/download/v{ version }/crushgrid-linux-x86_64-musl.tar.gz"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.x86_64-unknown-linux-gnu]
+pkg-url = "{ repo }/releases/download/v{ version }/crushgrid-linux-x86_64-gnu.tar.gz"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.aarch64-unknown-linux-musl]
+pkg-url = "{ repo }/releases/download/v{ version }/crushgrid-linux-arm64-musl.tar.gz"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.aarch64-unknown-linux-gnu]
+pkg-url = "{ repo }/releases/download/v{ version }/crushgrid-linux-arm64-musl.tar.gz"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-url = "{ repo }/releases/download/v{ version }/crushgrid-windows-x86_64.zip"
+pkg-fmt = "zip"
+
+[package.metadata.binstall.overrides.aarch64-apple-darwin]
+pkg-url = "{ repo }/releases/download/v{ version }/crushgrid-macos-arm64.tar.gz"
+pkg-fmt = "tgz"

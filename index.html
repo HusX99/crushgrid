@@ -1,0 +1,3026 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CrushGrid | Distributed Multi-Node Compression &amp; Archival CLI in Rust</title>
+  <meta name="description" content="CrushGrid distributes BLAKE3-deduplicated slab compression across 2 to 100+ Linux, Windows, and macOS hosts over AES-256-GCM with six statically bundled codecs.">
+  <meta name="theme-color" content="#090a0c">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <script>document.documentElement.classList.add('js')</script>
+  <style>
+    :root {
+      --bg: #090a0c;
+      --surface: #121417;
+      --surface-2: #191c21;
+      --surface-3: #22262e;
+      --ink: #f5f6f7;
+      --muted: #9aa0a8;
+      --accent: #c8f560;
+      --accent-hover: #d8fa88;
+      --accent-ink: #090a0c;
+      --accent-dim: #b4e34c;
+      --btn-bg: #f5f6f7;
+      --btn-hover: #dfe3e8;
+      --btn-ink: #090a0c;
+
+      --font-display: 'Space Grotesk', sans-serif;
+      --font-body: 'IBM Plex Sans', sans-serif;
+
+      --step-hero: clamp(36px, 7.1vw, 102px);
+      --step-head: clamp(28px, 3.3vw, 48px);
+      --step-sub: clamp(19px, 1.45vw, 22px);
+      --step-lead: 18px;
+      --step-body: 17px;
+      --step-small: 14px;
+
+      --margin: clamp(18px, 3.888vw, 56px);
+      --gutter: clamp(24px, 2.5vw, 36px);
+      --max-w: 1440px;
+
+      --ch-sm: 9px;
+      --ch-md: 18px;
+      --ch-lg: 30px;
+
+      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+      --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
+      --ease-in-out: cubic-bezier(0.76, 0, 0.24, 1);
+      --t-press: 130ms;
+      --t-hover: 170ms;
+      --t-ui: 220ms;
+      --t-reveal: 720ms;
+      --stagger-line: 80ms;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html {
+      scroll-behavior: smooth;
+      background-color: var(--bg);
+      color: var(--ink);
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      margin: 0;
+      font-family: var(--font-body);
+      font-size: var(--step-body);
+      font-weight: 400;
+      line-height: 1.55;
+      background-color: var(--bg);
+      color: var(--ink);
+      overflow-x: clip;
+    }
+
+    img, svg { display: block; max-width: 100%; }
+    img { height: auto; }
+    h1, h2, h3, p, ul, ol, dl, dt, dd, figure, pre { margin: 0; }
+    ul, ol { padding: 0; list-style: none; }
+
+    a {
+      color: inherit;
+      text-decoration-thickness: 0.08em;
+      text-underline-offset: 0.24em;
+    }
+
+    button {
+      font: inherit;
+      color: inherit;
+      cursor: pointer;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+
+    .lime-band :focus-visible,
+    .preset-step--4 :focus-visible {
+      outline-color: var(--accent-ink);
+    }
+
+    .skip-link {
+      position: absolute;
+      left: -9999px;
+      top: 0;
+      padding: 12px 20px;
+      background: var(--accent);
+      color: var(--accent-ink);
+      font-family: var(--font-display);
+      font-weight: 600;
+      z-index: 100;
+    }
+    .skip-link:focus { left: 16px; top: 16px; }
+
+    .wrap {
+      width: 100%;
+      max-width: var(--max-w);
+      margin-inline: auto;
+      padding-inline: var(--margin);
+    }
+
+    /* Motif: 45-degree chamfered compression slab */
+    .chamfer-sm {
+      clip-path: polygon(0 0, calc(100% - var(--ch-sm)) 0, 100% var(--ch-sm), 100% 100%, var(--ch-sm) 100%, 0 calc(100% - var(--ch-sm)));
+    }
+    .chamfer-md {
+      clip-path: polygon(0 0, calc(100% - var(--ch-md)) 0, 100% var(--ch-md), 100% 100%, var(--ch-md) 100%, 0 calc(100% - var(--ch-md)));
+    }
+    .chamfer-lg {
+      clip-path: polygon(0 0, calc(100% - var(--ch-lg)) 0, 100% var(--ch-lg), 100% 100%, var(--ch-lg) 100%, 0 calc(100% - var(--ch-lg)));
+    }
+
+    /* Typography */
+    h1, h2, h3 {
+      font-family: var(--font-display);
+      font-weight: 600;
+      letter-spacing: -0.035em;
+    }
+
+    h1 {
+      font-size: var(--step-hero);
+      line-height: 0.94;
+    }
+
+    h2 {
+      font-size: var(--step-head);
+      line-height: 0.98;
+    }
+
+    h3 {
+      font-size: var(--step-sub);
+      line-height: 1.15;
+    }
+
+    p {
+      max-width: 58ch;
+    }
+
+    .tabular {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 46px;
+      padding: 11px 24px;
+      background-color: var(--btn-bg);
+      color: var(--btn-ink);
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: var(--step-body);
+      letter-spacing: -0.02em;
+      text-decoration: none;
+      border: 0;
+      clip-path: polygon(0 0, calc(100% - var(--ch-sm)) 0, 100% var(--ch-sm), 100% 100%, var(--ch-sm) 100%, 0 calc(100% - var(--ch-sm)));
+      transition: transform var(--t-press) var(--ease-out), background-color var(--t-hover) ease, color var(--t-hover) ease;
+    }
+
+    .btn--accent {
+      background-color: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .btn--sm {
+      min-height: 40px;
+      padding: 8px 18px;
+      font-size: var(--step-small);
+    }
+
+    .btn:active {
+      transform: scale(0.97);
+    }
+
+    .text-link {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: var(--step-body);
+      letter-spacing: -0.02em;
+      color: var(--accent);
+      text-decoration: underline;
+      text-decoration-color: currentColor;
+      text-underline-offset: 0.26em;
+      transition: opacity var(--t-hover) ease, transform var(--t-press) var(--ease-out);
+    }
+
+    .text-link:active {
+      transform: translateY(1px);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      .btn:hover {
+        background-color: var(--btn-hover);
+      }
+      .btn--accent:hover {
+        background-color: var(--accent-hover);
+      }
+      .text-link:hover {
+        opacity: 0.8;
+      }
+    }
+
+    /* Navigation */
+    .topbar {
+      position: relative;
+      z-index: 10;
+      background-color: var(--bg);
+      padding-block: 16px;
+    }
+
+    .topbar__inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 11px;
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: var(--step-sub);
+      letter-spacing: -0.035em;
+      text-decoration: none;
+      color: var(--ink);
+    }
+
+    .brand__mark {
+      width: 24px;
+      height: 24px;
+      flex: 0 0 24px;
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      gap: clamp(16px, 2.4vw, 34px);
+    }
+
+    .nav__link {
+      font-family: var(--font-display);
+      font-weight: 500;
+      font-size: var(--step-small);
+      letter-spacing: -0.01em;
+      text-decoration: underline;
+      text-decoration-color: transparent;
+      color: var(--muted);
+      transition: text-decoration-color var(--t-hover) ease, color var(--t-hover) ease;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      .nav__link:hover {
+        text-decoration-color: var(--accent);
+        color: var(--ink);
+      }
+    }
+
+    /* Band Grounds (Pure Carbon System + 1 Signal Lime Hardware Schematic Band) */
+    .obsidian-band {
+      background-color: var(--bg);
+      color: var(--ink);
+    }
+
+    .carbon-band {
+      background-color: var(--surface);
+      color: var(--ink);
+    }
+
+    .lime-band {
+      background-color: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .band {
+      padding-block: clamp(64px, 6.8vw, 108px);
+    }
+
+    .band--tight {
+      padding-block: clamp(54px, 5.6vw, 88px);
+    }
+
+    /* Hero: Asymmetric Obsidian Split + Above-the-Fold Multi-Distro Terminal */
+    .hero {
+      position: relative;
+      overflow: clip;
+      background-color: var(--bg);
+      color: var(--ink);
+      min-height: min(88svh, 828px);
+      display: flex;
+      align-items: center;
+      padding-top: clamp(20px, 2.8vw, 40px);
+      padding-bottom: clamp(44px, 5.4vw, 76px);
+    }
+
+    .hero__grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.32fr) minmax(0, 0.68fr);
+      gap: var(--gutter);
+      align-items: stretch;
+    }
+
+    .hero__copy {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: clamp(16px, 1.8vw, 22px);
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .hero__title .line {
+      display: block;
+      overflow: clip;
+      padding-top: 0.12em;
+      margin-top: -0.12em;
+      padding-bottom: 0.12em;
+      margin-bottom: -0.12em;
+    }
+
+    .hero__title [data-line] {
+      display: block;
+    }
+
+    .hero__lead {
+      font-size: var(--step-lead);
+      line-height: 1.5;
+      color: var(--ink);
+      max-width: 52ch;
+    }
+
+    .hero__actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 16px 26px;
+    }
+
+    /* Instrument #1: Above-the-Fold Multi-Distro Install Switcher ([data-ui="install"]) */
+    [data-ui="install"] {
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+      background-color: var(--surface);
+      border: 1px solid #262a31;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      clip-path: polygon(0 0, calc(100% - var(--ch-md)) 0, 100% var(--ch-md), 100% 100%, 0 100%);
+    }
+
+    [data-ui="install"] .install-tabs {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    [data-ui="install"] .install-tab {
+      min-height: 36px;
+      padding: 6px 10px;
+      background-color: var(--surface-2);
+      color: var(--muted);
+      border: 1px solid #2a2f38;
+      font-family: var(--font-display);
+      font-weight: 500;
+      font-size: 13px;
+      letter-spacing: -0.01em;
+      text-align: left;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: background-color var(--t-hover) ease, color var(--t-hover) ease, border-color var(--t-hover) ease, transform var(--t-press) var(--ease-out);
+    }
+
+    [data-ui="install"] .install-tab[aria-pressed="true"] {
+      background-color: var(--bg);
+      color: var(--accent);
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+
+    [data-ui="install"] .install-tab:active {
+      transform: scale(0.98);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      [data-ui="install"] .install-tab:not([aria-pressed="true"]):hover {
+        background-color: var(--surface-3);
+        color: var(--ink);
+        border-color: #3d4450;
+      }
+    }
+
+    [data-ui="install"] .install-cmd-row {
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+      background-color: #060709;
+      border: 1px solid #262a31;
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    [data-ui="install"] pre {
+      flex: 1 1 0;
+      min-width: 0;
+      max-width: 100%;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--ink);
+    }
+
+    [data-ui="install"] code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: var(--accent);
+    }
+
+    [data-ui="install"] .install-copy {
+      flex: 0 0 auto;
+      min-height: 36px;
+      padding: 6px 14px;
+      background-color: var(--surface-2);
+      color: var(--ink);
+      border: 1px solid #353b46;
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: 13px;
+      transition: background-color var(--t-hover) ease, color var(--t-hover) ease, border-color var(--t-hover) ease, transform var(--t-press) var(--ease-out);
+    }
+
+    [data-ui="install"] .install-copy:active {
+      transform: scale(0.97);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      [data-ui="install"] .install-copy:hover {
+        background-color: var(--accent);
+        color: var(--accent-ink);
+        border-color: var(--accent);
+      }
+    }
+
+    [data-ui="install"] .install-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 16px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    [data-ui="install"] .install-meta a {
+      color: var(--ink);
+      font-family: var(--font-display);
+      font-weight: 500;
+      text-decoration: underline;
+    }
+
+    /* Hero Right Column: Seamless Obsidian CNC Hardware + Telemetry Strip */
+    .hero__visual {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      height: 100%;
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .hero__media {
+      position: relative;
+      flex: 1 1 auto;
+      overflow: clip;
+      background-color: var(--surface);
+      clip-path: polygon(0 0, calc(100% - var(--ch-lg)) 0, 100% var(--ch-lg), 100% 100%, var(--ch-lg) 100%, 0 calc(100% - var(--ch-lg)));
+    }
+
+    .hero__media img {
+      width: 100%;
+      height: 100%;
+      min-height: 360px;
+      object-fit: cover;
+      object-position: 72% 48%;
+    }
+
+    .hero__stats {
+      background-color: var(--surface);
+      padding: 16px 20px;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      clip-path: polygon(0 0, calc(100% - var(--ch-sm)) 0, 100% var(--ch-sm), 100% 100%, var(--ch-sm) 100%, 0 calc(100% - var(--ch-sm)));
+    }
+
+    .hero__stat {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .hero__stat-val {
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: var(--step-sub);
+      letter-spacing: -0.025em;
+      color: var(--accent);
+    }
+
+    .hero__stat-lbl {
+      font-size: var(--step-small);
+      color: var(--muted);
+    }
+
+    /* Section Header Pattern */
+    .section-head {
+      display: grid;
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      gap: var(--gutter);
+      align-items: end;
+      margin-bottom: clamp(28px, 3.5vw, 48px);
+    }
+
+    .section-head__body {
+      max-width: 58ch;
+    }
+
+    /* Section 2: Six Statically Bundled Codecs (Carbon Band) */
+    .codecs-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      gap: var(--gutter);
+      align-items: start;
+    }
+
+    .codecs-intro {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .codec-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .codec-btn {
+      width: 100%;
+      text-align: left;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 13px 18px;
+      border: 0;
+      background-color: transparent;
+      color: var(--muted);
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: var(--step-sub);
+      letter-spacing: -0.025em;
+      clip-path: polygon(0 0, calc(100% - var(--ch-sm)) 0, 100% var(--ch-sm), 100% 100%, var(--ch-sm) 100%, 0 calc(100% - var(--ch-sm)));
+      transition: background-color var(--t-hover) ease, color var(--t-hover) ease, transform var(--t-press) var(--ease-out);
+    }
+
+    .codec-btn__name {
+      display: inline-flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .codec-btn__slab {
+      width: 11px;
+      height: 11px;
+      flex: 0 0 11px;
+      background-color: var(--surface-3);
+      clip-path: polygon(0 0, calc(100% - 3px) 0, 100% 3px, 100% 100%, 3px 100%, 0 calc(100% - 3px));
+      transition: background-color var(--t-hover) ease;
+    }
+
+    .codec-btn__stat {
+      font-family: var(--font-body);
+      font-weight: 500;
+      font-size: var(--step-small);
+      color: var(--muted);
+    }
+
+    .codec-btn[aria-pressed="true"] {
+      background-color: var(--bg);
+      color: var(--ink);
+    }
+
+    .codec-btn[aria-pressed="true"] .codec-btn__slab {
+      background-color: var(--accent);
+    }
+
+    .codec-btn[aria-pressed="true"] .codec-btn__stat {
+      color: var(--accent);
+    }
+
+    .codec-btn:active {
+      transform: scale(0.99);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      .codec-btn:not([aria-pressed="true"]):hover {
+        background-color: var(--surface-2);
+        color: var(--ink);
+      }
+    }
+
+    .codecs-visual {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .photo-frame {
+      overflow: clip;
+      background-color: var(--bg);
+    }
+
+    .photo-frame img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .codecs-visual .photo-frame img {
+      aspect-ratio: 4 / 3;
+    }
+
+    .codec-readout {
+      background-color: var(--bg);
+      padding: clamp(20px, 2.4vw, 28px);
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .codec-readout__summary {
+      grid-column: 1 / -1;
+      color: var(--ink);
+      max-width: 60ch;
+    }
+
+    .codec-metric {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .codec-metric__val {
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: var(--step-sub);
+      letter-spacing: -0.025em;
+      color: var(--accent);
+    }
+
+    .codec-metric__label {
+      font-size: var(--step-small);
+      color: var(--muted);
+    }
+
+    /* Section 3: Interactive Cluster & Codec Workload Planner ([data-ui="planner"]) */
+    [data-ui="planner"] {
+      background-color: var(--surface);
+      color: var(--ink);
+      border: 1px solid #262a31;
+      padding: clamp(22px, 2.8vw, 36px);
+      clip-path: polygon(0 0, calc(100% - var(--ch-md)) 0, 100% var(--ch-md), 100% 100%, var(--ch-md) 100%, 0 calc(100% - var(--ch-md)));
+      display: grid;
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      gap: var(--gutter);
+      align-items: start;
+    }
+
+    [data-ui="planner"] .planner__controls {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    [data-ui="planner"] .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    [data-ui="planner"] .control-label {
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: 14px;
+      color: var(--ink);
+    }
+
+    [data-ui="planner"] .seg-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    [data-ui="planner"] .seg-grid--four {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    [data-ui="planner"] .seg-btn {
+      min-height: 44px;
+      padding: 10px 12px;
+      background-color: var(--surface-2);
+      color: var(--ink);
+      border: 1px solid #2b303a;
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: 14px;
+      letter-spacing: -0.015em;
+      text-align: left;
+      transition: background-color var(--t-hover) ease, color var(--t-hover) ease, border-color var(--t-hover) ease, transform var(--t-press) var(--ease-out);
+    }
+
+    [data-ui="planner"] .seg-btn--center {
+      text-align: center;
+    }
+
+    [data-ui="planner"] .seg-btn[aria-pressed="true"] {
+      background-color: var(--accent);
+      color: var(--accent-ink);
+      border-color: var(--accent);
+    }
+
+    [data-ui="planner"] .seg-btn:active {
+      transform: scale(0.98);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      [data-ui="planner"] .seg-btn:not([aria-pressed="true"]):hover {
+        background-color: var(--surface-3);
+        border-color: #464e5c;
+      }
+    }
+
+    [data-ui="planner"] .planner__output {
+      background-color: var(--bg);
+      border: 1px solid #262a31;
+      padding: clamp(18px, 2.4vw, 28px);
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    [data-ui="planner"] .output-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px 22px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid #22262e;
+    }
+
+    [data-ui="planner"] .output-cell {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    [data-ui="planner"] .output-cell__k {
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    [data-ui="planner"] .output-cell__v {
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: 19px;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+
+    [data-ui="planner"] .output-cell__v--accent {
+      color: var(--accent);
+    }
+
+    [data-ui="planner"] .output-cell__sub {
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    [data-ui="planner"] .cmd-box {
+      background-color: #050608;
+      border: 1px solid #262a31;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    [data-ui="planner"] .cmd-box pre {
+      overflow-x: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 14px;
+      line-height: 1.5;
+      color: var(--accent);
+    }
+
+    [data-ui="planner"] .cmd-box code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    [data-ui="planner"] .cmd-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    [data-ui="planner"] .copy-btn {
+      min-height: 40px;
+      padding: 8px 16px;
+      background-color: var(--surface-2);
+      color: var(--ink);
+      border: 1px solid #353b46;
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: 14px;
+      transition: background-color var(--t-hover) ease, color var(--t-hover) ease, border-color var(--t-hover) ease, transform var(--t-press) var(--ease-out);
+    }
+
+    [data-ui="planner"] .copy-btn:active {
+      transform: scale(0.97);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      [data-ui="planner"] .copy-btn:hover {
+        background-color: var(--accent);
+        color: var(--accent-ink);
+        border-color: var(--accent);
+      }
+    }
+
+    [data-ui="planner"] .planner__note {
+      font-size: 14px;
+      color: var(--muted);
+      max-width: none;
+    }
+
+    /* Section 4: Many Slabs Into One Archive (Signal Lime Hardware Schematic Band) */
+    .flow-diagram {
+      width: 100%;
+      margin-bottom: clamp(28px, 3.4vw, 44px);
+    }
+
+    .flow-diagram svg {
+      width: 100%;
+      height: auto;
+    }
+
+    .flow-thirds {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--gutter);
+    }
+
+    .flow-col {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .flow-col p {
+      color: var(--accent-ink);
+    }
+
+    /* Section 5: Measured Benchmarks ([data-ui="benchmarks"], Obsidian Band) */
+    [data-ui="benchmarks"] {
+      background-color: var(--surface);
+      color: var(--ink);
+      border: 1px solid #262a31;
+      padding: clamp(20px, 2.6vw, 32px);
+      clip-path: polygon(0 0, calc(100% - var(--ch-md)) 0, 100% var(--ch-md), 100% 100%, var(--ch-md) 100%, 0 calc(100% - var(--ch-md)));
+      display: grid;
+      grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+      gap: clamp(20px, 2.8vw, 34px);
+      align-items: start;
+    }
+
+    [data-ui="benchmarks"] .bench-bar-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    [data-ui="benchmarks"] .bench-title {
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: 18px;
+      color: var(--ink);
+    }
+
+    [data-ui="benchmarks"] .bench-toggle {
+      display: inline-flex;
+      gap: 6px;
+    }
+
+    [data-ui="benchmarks"] .toggle-btn {
+      min-height: 36px;
+      padding: 6px 14px;
+      background-color: var(--surface-2);
+      color: var(--muted);
+      border: 1px solid #2f3540;
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: 13px;
+      transition: background-color var(--t-hover) ease, color var(--t-hover) ease, border-color var(--t-hover) ease;
+    }
+
+    [data-ui="benchmarks"] .toggle-btn[aria-pressed="true"] {
+      background-color: var(--accent);
+      color: var(--accent-ink);
+      border-color: var(--accent);
+    }
+
+    [data-ui="benchmarks"] .bench-rows {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    [data-ui="benchmarks"] .bench-row {
+      display: grid;
+      grid-template-columns: minmax(145px, 1.35fr) minmax(0, 2fr) auto;
+      gap: 12px;
+      align-items: center;
+    }
+
+    [data-ui="benchmarks"] .bench-row__name {
+      font-family: var(--font-display);
+      font-weight: 500;
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    [data-ui="benchmarks"] .bench-row--cg .bench-row__name {
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    [data-ui="benchmarks"] .bench-row__track {
+      height: 20px;
+      background-color: var(--surface-2);
+      position: relative;
+      overflow: hidden;
+    }
+
+    [data-ui="benchmarks"] .bench-row__fill {
+      height: 100%;
+      background-color: #545d6b;
+      transition: width 360ms var(--ease-expo);
+    }
+
+    [data-ui="benchmarks"] .bench-row--cg .bench-row__fill {
+      background-color: var(--accent);
+    }
+
+    [data-ui="benchmarks"] .bench-row__val {
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: 14px;
+      color: var(--ink);
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    [data-ui="benchmarks"] .bench-row--cg .bench-row__val {
+      color: var(--accent);
+    }
+
+    [data-ui="benchmarks"] .cluster-panel {
+      background-color: var(--bg);
+      border: 1px solid #262a31;
+      color: var(--ink);
+      padding: clamp(18px, 2.2vw, 24px);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    [data-ui="benchmarks"] .cluster-panel__head {
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: 18px;
+      color: var(--ink);
+    }
+
+    [data-ui="benchmarks"] .cluster-panel__sub {
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    [data-ui="benchmarks"] .cluster-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+
+    [data-ui="benchmarks"] .cluster-table th,
+    [data-ui="benchmarks"] .cluster-table td {
+      padding: 8px 6px;
+      border-bottom: 1px solid #22262e;
+      text-align: left;
+    }
+
+    [data-ui="benchmarks"] .cluster-table th {
+      font-family: var(--font-display);
+      font-weight: 600;
+      color: var(--muted);
+    }
+
+    [data-ui="benchmarks"] .cluster-table th.num,
+    [data-ui="benchmarks"] .cluster-table td.num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    [data-ui="benchmarks"] .cluster-table td.speedup {
+      font-family: var(--font-display);
+      font-weight: 600;
+      color: var(--accent);
+      text-align: right;
+    }
+
+    [data-ui="benchmarks"] .cluster-footnote {
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    /* Section 6: Four Presets That Step Up (Carbon Band) */
+    .presets-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      align-items: end;
+    }
+
+    .preset-step {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      clip-path: polygon(0 0, calc(100% - var(--ch-md)) 0, 100% var(--ch-md), 100% 100%, 0 100%);
+    }
+
+    .preset-step--1 { background-color: var(--surface-2); color: var(--ink); min-height: 290px; }
+    .preset-step--2 { background-color: var(--surface-3); color: var(--ink); min-height: 345px; }
+    .preset-step--3 { background-color: var(--bg); color: var(--ink); min-height: 400px; }
+    .preset-step--4 { background-color: var(--accent); color: var(--accent-ink); min-height: 455px; }
+
+    .preset-step__body {
+      padding: 24px 22px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .preset-step__metric {
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: var(--step-head);
+      letter-spacing: -0.035em;
+      line-height: 0.98;
+    }
+
+    .preset-step--3 .preset-step__metric {
+      color: var(--accent);
+    }
+
+    .preset-step__list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: var(--step-small);
+    }
+
+    .preset-step--1 .preset-step__list,
+    .preset-step--2 .preset-step__list {
+      color: var(--ink);
+    }
+
+    .preset-step__foot {
+      display: block;
+      width: 100%;
+      border: 0;
+      text-align: left;
+      padding: 15px 22px;
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: var(--step-small);
+      text-decoration: none;
+      transition: background-color var(--t-hover) ease, color var(--t-hover) ease, opacity var(--t-hover) ease;
+    }
+
+    .preset-step--1 .preset-step__foot { background-color: #20242c; color: var(--ink); }
+    .preset-step--2 .preset-step__foot { background-color: #2a2f3a; color: var(--ink); }
+    .preset-step--3 .preset-step__foot { background-color: var(--surface-2); color: var(--accent); }
+    .preset-step--4 .preset-step__foot { background-color: var(--accent-dim); color: var(--accent-ink); }
+
+    @media (hover: hover) and (pointer: fine) {
+      .preset-step__foot:hover {
+        opacity: 0.85;
+      }
+    }
+
+    /* Section 7: Heterogeneous Cluster & OS TCP Tuner (Obsidian Band) */
+    .cluster-split {
+      display: grid;
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      gap: var(--gutter);
+      align-items: center;
+    }
+
+    .cluster-photo {
+      overflow: clip;
+      background-color: var(--surface);
+      clip-path: polygon(0 0, calc(100% - var(--ch-lg)) 0, 100% var(--ch-lg), 100% 100%, var(--ch-lg) 100%, 0 calc(100% - var(--ch-lg)));
+    }
+
+    .cluster-photo img {
+      width: 100%;
+      aspect-ratio: 3 / 4;
+      object-fit: cover;
+    }
+
+    .cluster-content {
+      display: flex;
+      flex-direction: column;
+      gap: 26px;
+    }
+
+    .cluster-specs {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 26px var(--gutter);
+    }
+
+    .spec-item {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .spec-item h3 {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--ink);
+    }
+
+    .spec-slab {
+      width: 10px;
+      height: 10px;
+      flex: 0 0 10px;
+      background-color: var(--accent);
+      clip-path: polygon(0 0, calc(100% - 3px) 0, 100% 3px, 100% 100%, 3px 100%, 0 calc(100% - 3px));
+    }
+
+    .spec-item p {
+      color: var(--ink);
+      font-size: var(--step-body);
+    }
+
+    .spec-item__meta {
+      color: var(--muted);
+      font-size: var(--step-small);
+    }
+
+    /* Section 8: Technical Questions (Carbon Band, Dark Filled-Tile Accordion) */
+    .faq-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      gap: var(--gutter);
+      align-items: start;
+    }
+
+    .faq-aside {
+      position: sticky;
+      top: 40px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .faq-aside p {
+      color: var(--ink);
+    }
+
+    .faq-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .faq-tile {
+      background-color: var(--surface-2);
+      color: var(--ink);
+      clip-path: polygon(0 0, calc(100% - var(--ch-sm)) 0, 100% var(--ch-sm), 100% 100%, 0 100%);
+      transition: background-color var(--t-ui) ease;
+    }
+
+    .faq-tile[open] {
+      background-color: var(--bg);
+      color: var(--ink);
+    }
+
+    .faq-tile summary {
+      list-style: none;
+      cursor: pointer;
+      min-height: 66px;
+      padding: 18px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: var(--step-body);
+      letter-spacing: -0.02em;
+      transition: color var(--t-ui) ease;
+    }
+
+    .faq-tile[open] summary {
+      color: var(--accent);
+    }
+
+    .faq-tile summary::-webkit-details-marker { display: none; }
+
+    .faq-plus {
+      position: relative;
+      width: 16px;
+      height: 16px;
+      flex: 0 0 16px;
+    }
+
+    .faq-plus::before,
+    .faq-plus::after {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 6px;
+      width: 16px;
+      height: 3px;
+      background-color: currentColor;
+      transition: transform var(--t-ui) var(--ease-out);
+    }
+
+    .faq-plus::after {
+      transform: rotate(90deg);
+    }
+
+    .faq-tile[open] .faq-plus::after {
+      transform: rotate(0deg);
+    }
+
+    .faq-tile__answer {
+      padding: 0 24px 22px;
+      max-width: 56ch;
+      color: var(--ink);
+    }
+
+    /* Section 9: Closing CTA (Obsidian Band) */
+    .close-cta {
+      overflow: clip;
+    }
+
+    .close-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      gap: var(--gutter);
+      align-items: center;
+    }
+
+    .close-photo {
+      overflow: clip;
+      background-color: var(--surface);
+      clip-path: polygon(0 0, calc(100% - var(--ch-lg)) 0, 100% var(--ch-lg), 100% 100%, var(--ch-lg) 100%, 0 calc(100% - var(--ch-lg)));
+    }
+
+    .close-photo img {
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      object-fit: cover;
+      object-position: 74% 26%;
+    }
+
+    .close-copy {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 18px;
+    }
+
+    .release-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: var(--step-small);
+      color: var(--muted);
+    }
+
+    .release-list strong {
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .close-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 16px 24px;
+      padding-top: 6px;
+    }
+
+    /* Footer: Mark built from stepped chamfered carbon blocks */
+    .site-footer {
+      background-color: var(--surface);
+      color: var(--ink);
+      padding-top: clamp(36px, 4.5vw, 60px);
+      padding-bottom: clamp(44px, 5vw, 68px);
+    }
+
+    .footer-mark {
+      width: 100%;
+      margin-bottom: clamp(36px, 4.5vw, 56px);
+    }
+
+    .footer-mark svg {
+      width: 100%;
+      height: auto;
+    }
+
+    .footer-cols {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: clamp(24px, 3vw, 40px);
+      margin-bottom: clamp(32px, 4vw, 48px);
+    }
+
+    .footer-col h3 {
+      font-size: var(--step-body);
+      margin-bottom: 12px;
+      color: var(--ink);
+    }
+
+    .footer-col ul {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .footer-col a {
+      font-size: var(--step-small);
+      color: var(--muted);
+      text-decoration: underline;
+      text-decoration-color: transparent;
+      transition: color var(--t-hover) ease, text-decoration-color var(--t-hover) ease;
+    }
+
+    .footer-col p {
+      font-size: var(--step-small);
+      color: var(--muted);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      .footer-col a:hover {
+        color: var(--accent);
+        text-decoration-color: var(--accent);
+      }
+    }
+
+    .footer-bottom {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      font-size: var(--step-small);
+      color: var(--muted);
+    }
+
+    /* Motion Layer (Strictly inside prefers-reduced-motion: no-preference) */
+    @media (prefers-reduced-motion: no-preference) {
+      .js .hero [data-line] {
+        transform: translateY(108%);
+        animation: cg-line-up 700ms var(--ease-expo) forwards;
+        animation-delay: calc(60ms + var(--i, 0) * var(--stagger-line));
+      }
+
+      .js .hero [data-load] {
+        opacity: 0;
+        transform: translateY(14px);
+        animation: cg-load-rise 500ms var(--ease-out) forwards;
+        animation-delay: var(--d, 260ms);
+      }
+
+      .js .hero [data-open] {
+        clip-path: inset(0 0 100% 0);
+        animation: cg-shutter-open 960ms var(--ease-in-out) 100ms forwards;
+      }
+
+      .js .hero [data-open] img {
+        transform: scale(1.1);
+        animation: cg-shutter-settle 1040ms var(--ease-expo) 90ms forwards;
+      }
+
+      .js [data-reveal] {
+        opacity: 0;
+        transform: translateY(20px);
+        transition: opacity var(--t-reveal) var(--ease-expo) var(--d, 0ms), transform var(--t-reveal) var(--ease-expo) var(--d, 0ms);
+      }
+
+      .js [data-reveal].is-in {
+        opacity: 1;
+        transform: none;
+      }
+    }
+
+    @keyframes cg-line-up {
+      to { transform: none; }
+    }
+
+    @keyframes cg-load-rise {
+      to { opacity: 1; transform: none; }
+    }
+
+    @keyframes cg-shutter-open {
+      to { clip-path: polygon(0 0, calc(100% - var(--ch-lg)) 0, 100% var(--ch-lg), 100% 100%, var(--ch-lg) 100%, 0 calc(100% - var(--ch-lg))); }
+    }
+
+    @keyframes cg-shutter-settle {
+      to { transform: none; }
+    }
+
+    @supports (animation-timeline: view()) {
+      @media (prefers-reduced-motion: no-preference) {
+        .scroll-drift {
+          animation: cg-drift linear both;
+          animation-timeline: view();
+          animation-range: entry 0% exit 100%;
+        }
+
+        @keyframes cg-drift {
+          from { transform: scale(1.08) translateY(-4%); }
+          to { transform: scale(1.08) translateY(4%); }
+        }
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation: none !important;
+        transition: none !important;
+        scroll-behavior: auto !important;
+      }
+      .js [data-reveal],
+      .js .hero [data-load],
+      .js .hero [data-line] {
+        opacity: 1 !important;
+        transform: none !important;
+      }
+      .js .hero [data-open] {
+        clip-path: polygon(0 0, calc(100% - var(--ch-lg)) 0, 100% var(--ch-lg), 100% 100%, var(--ch-lg) 100%, 0 calc(100% - var(--ch-lg))) !important;
+      }
+    }
+
+    /* Responsive: Tablet (<= 1024px) */
+    @media (max-width: 1024px) {
+      .hero__grid,
+      .section-head,
+      .codecs-grid,
+      .cluster-split,
+      .faq-grid,
+      .close-grid,
+      [data-ui="planner"],
+      [data-ui="benchmarks"] {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .hero {
+        min-height: auto;
+        display: block;
+      }
+
+      .hero__media img {
+        height: auto;
+        min-height: 0;
+        aspect-ratio: 16 / 9;
+      }
+
+      .presets-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .preset-step--1,
+      .preset-step--2,
+      .preset-step--3,
+      .preset-step--4 {
+        min-height: 270px;
+      }
+
+      .faq-aside {
+        position: static;
+      }
+
+      .footer-cols {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    /* Responsive: Phone (<= 640px) */
+    @media (max-width: 640px) {
+      .nav__link--hide-sm {
+        display: none;
+      }
+
+      .band {
+        padding-block: 38px;
+      }
+
+      .band--tight {
+        padding-block: 32px;
+      }
+
+      .section-head {
+        gap: 12px;
+        margin-bottom: 20px;
+      }
+
+      .hero {
+        min-height: auto;
+        display: block;
+        padding-top: 12px;
+        padding-bottom: 34px;
+      }
+
+      .hero__copy {
+        gap: 14px;
+      }
+
+      .hero__media img {
+        height: auto;
+        min-height: 0;
+        aspect-ratio: 16 / 10;
+      }
+
+      .hero__stats {
+        padding: 12px 14px;
+        gap: 8px;
+      }
+
+      .hero__stat-val {
+        font-size: 17px;
+      }
+
+      .hero__stat-lbl {
+        font-size: 13px;
+      }
+
+      [data-ui="install"] {
+        padding: 12px;
+        gap: 9px;
+      }
+
+      [data-ui="install"] .install-tabs {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 5px;
+      }
+
+      [data-ui="install"] .install-tab {
+        min-height: 34px;
+        padding: 5px 8px;
+      }
+
+      [data-ui="install"] .install-cmd-row {
+        flex-direction: row;
+        align-items: center;
+        padding: 10px 12px;
+        gap: 10px;
+      }
+
+      [data-ui="install"] pre {
+        white-space: pre;
+        word-break: normal;
+        overflow-x: auto;
+      }
+
+      [data-ui="install"] .install-copy {
+        flex: 0 0 auto;
+      }
+
+      .codecs-grid,
+      .cluster-split,
+      .faq-grid,
+      .close-grid {
+        gap: 22px;
+      }
+
+      .codec-btn {
+        padding: 10px 14px;
+      }
+
+      .codec-readout {
+        padding: 16px;
+        gap: 12px;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+
+      .codec-metric__val {
+        font-size: 18px;
+      }
+
+      .codec-metric__label {
+        font-size: 13px;
+      }
+
+      .flow-thirds,
+      .cluster-specs,
+      .presets-grid {
+        grid-template-columns: 1fr;
+        gap: 14px;
+      }
+
+      .preset-step__body {
+        padding: 16px 18px 14px;
+        gap: 8px;
+      }
+
+      .preset-step__foot {
+        padding: 12px 18px;
+      }
+
+      [data-ui="planner"] {
+        padding: 14px;
+        gap: 14px;
+      }
+
+      [data-ui="planner"] .planner__controls {
+        gap: 12px;
+      }
+
+      [data-ui="planner"] .seg-btn {
+        min-height: 38px;
+        padding: 7px 6px;
+        font-size: 13px;
+        white-space: nowrap;
+      }
+
+      [data-ui="planner"] .planner__output {
+        padding: 14px;
+        gap: 12px;
+      }
+
+      [data-ui="planner"] .output-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px 12px;
+        padding-bottom: 10px;
+      }
+
+      [data-ui="planner"] .output-cell__v {
+        font-size: 16px;
+      }
+
+      [data-ui="planner"] .cmd-box {
+        padding: 10px 12px;
+        gap: 10px;
+      }
+
+      [data-ui="benchmarks"] {
+        padding: 14px;
+        gap: 14px;
+      }
+
+      [data-ui="benchmarks"] .bench-bar-head {
+        margin-bottom: 10px;
+      }
+
+      [data-ui="benchmarks"] .bench-rows {
+        gap: 6px;
+      }
+
+      [data-ui="benchmarks"] .bench-row {
+        grid-template-columns: minmax(112px, 1.2fr) minmax(0, 1.15fr) auto;
+        gap: 8px;
+      }
+
+      [data-ui="benchmarks"] .bench-row__track {
+        height: 16px;
+      }
+
+      [data-ui="benchmarks"] .bench-row__name,
+      [data-ui="benchmarks"] .bench-row__val {
+        font-size: 13px;
+      }
+
+      [data-ui="benchmarks"] .cluster-panel {
+        padding: 14px;
+        gap: 8px;
+      }
+
+      [data-ui="benchmarks"] .cluster-table {
+        font-size: 12.5px;
+      }
+
+      [data-ui="benchmarks"] .cluster-table th,
+      [data-ui="benchmarks"] .cluster-table td {
+        padding: 6px 4px;
+      }
+
+      [data-ui="benchmarks"] .cluster-table td.num,
+      [data-ui="benchmarks"] .cluster-table td.speedup {
+        white-space: nowrap;
+      }
+
+      .preset-step--1,
+      .preset-step--2,
+      .preset-step--3,
+      .preset-step--4 {
+        min-height: auto;
+      }
+
+      .cluster-photo img {
+        aspect-ratio: 16 / 10;
+      }
+
+      .faq-tile summary {
+        min-height: 56px;
+        padding: 14px 18px;
+      }
+
+      .faq-tile__answer {
+        padding: 0 18px 16px;
+      }
+
+      .site-footer {
+        padding-top: 28px;
+        padding-bottom: 36px;
+      }
+
+      .footer-mark {
+        margin-bottom: 24px;
+      }
+
+      .footer-cols {
+        gap: 20px;
+        margin-bottom: 24px;
+      }
+    }
+  </style>
+</head>
+<body id="top">
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="topbar">
+    <div class="wrap topbar__inner">
+      <a class="brand" href="#top" aria-label="CrushGrid home">
+        <svg class="brand__mark" viewBox="0 0 24 24" aria-hidden="true">
+          <polygon points="0,0 17,0 24,7 24,24 7,24 0,17" fill="#c8f560"/>
+          <polygon points="6,6 15,6 18,9 18,18 9,18 6,15" fill="#090a0c"/>
+        </svg>
+        <span>crushgrid</span>
+      </a>
+      <nav class="nav" aria-label="Primary navigation">
+        <a class="nav__link" href="#install">Install</a>
+        <a class="nav__link nav__link--hide-sm" href="#codecs">Codecs</a>
+        <a class="nav__link" href="#planner">Planner</a>
+        <a class="nav__link nav__link--hide-sm" href="#benchmarks">Benchmarks</a>
+        <a class="btn btn--sm" href="https://github.com/HusX99/crushgrid/releases/latest">v1.2.0</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- Hero: Asymmetric Obsidian Carbon Split + Above-the-Fold Multi-Distro Install Switcher -->
+    <section class="hero" id="install" aria-labelledby="hero-heading">
+      <div class="wrap hero__grid">
+        <div class="hero__copy">
+          <h1 class="hero__title" id="hero-heading">
+            <span class="line"><span data-line style="--i:0">Crush archives</span></span>
+            <span class="line"><span data-line style="--i:1">across every host</span></span>
+          </h1>
+          <p class="hero__lead" data-load style="--d:240ms">
+            Split directories into BLAKE3-deduplicated slabs and compress across 2 to 100+ Linux, Windows, and macOS hosts over AES-256-GCM with six statically bundled codecs.
+          </p>
+          <div class="hero__actions" data-load style="--d:320ms">
+            <a class="btn" href="https://github.com/HusX99/crushgrid/releases/latest">Download v1.2.0</a>
+            <a class="text-link" href="#planner">Plan a cluster run</a>
+          </div>
+
+          <!-- Instrument #1: Multi-Distro Terminal Install Bar -->
+          <div data-ui="install" data-load style="--d:400ms">
+            <div class="install-tabs" role="group" aria-label="Operating system and package manager">
+              <button type="button" class="install-tab" data-target="musl" aria-pressed="true">Linux musl</button>
+              <button type="button" class="install-tab" data-target="deb" aria-pressed="false">Debian 13 .deb</button>
+              <button type="button" class="install-tab" data-target="rpm" aria-pressed="false">Fedora .rpm</button>
+              <button type="button" class="install-tab" data-target="apk" aria-pressed="false">Alpine .apk</button>
+              <button type="button" class="install-tab" data-target="nix" aria-pressed="false">Nix</button>
+              <button type="button" class="install-tab" data-target="cargo" aria-pressed="false">Cargo</button>
+              <button type="button" class="install-tab" data-target="windows" aria-pressed="false">Windows</button>
+              <button type="button" class="install-tab" data-target="macos" aria-pressed="false">macOS</button>
+            </div>
+            <div class="install-cmd-row">
+              <pre><code id="install-cmd">curl -fsSL https://github.com/HusX99/crushgrid/releases/download/v1.2.0/crushgrid-linux-x86_64-musl.tar.gz | tar -xz &amp;&amp; sudo install -m 0755 crushgrid /usr/local/bin/</code></pre>
+              <button type="button" class="install-copy" id="install-copy-btn">Copy</button>
+            </div>
+            <div class="install-meta">
+              <span id="install-note">Static x86_64 musl tarball · arm64 musl &amp; glibc tarballs also in v1.2.0 Releases</span>
+              <a href="https://github.com/HusX99/crushgrid/releases/latest">Verify SHA256SUMS.txt</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero__visual">
+          <figure class="hero__media" data-open>
+            <img src="site/img/hero-press.jpg" alt="Matte obsidian hydraulic compression press with a lime chamfered crown resting over stacked dark slabs" width="1376" height="768" fetchpriority="high">
+          </figure>
+          <div class="hero__stats tabular" data-load style="--d:440ms">
+            <div class="hero__stat">
+              <span class="hero__stat-val">487.9 MiB/s</span>
+              <span class="hero__stat-lbl">fast preset</span>
+            </div>
+            <div class="hero__stat">
+              <span class="hero__stat-val">11.9×</span>
+              <span class="hero__stat-lbl">faster than xz -6</span>
+            </div>
+            <div class="hero__stat">
+              <span class="hero__stat-val">2.91×</span>
+              <span class="hero__stat-lbl">3-node speedup</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 2: Six Statically Bundled Codecs + Auto-Slab Routing (Carbon Band) -->
+    <section class="band carbon-band" id="codecs" aria-labelledby="codecs-heading">
+      <div class="wrap codecs-grid">
+        <div class="codecs-intro">
+          <h2 id="codecs-heading" data-reveal>Six codecs in one binary</h2>
+          <p data-reveal style="--d:70ms">
+            Standard archivers force one global algorithm across mixed directories. CrushGrid classifies every slab in under 0.05 ms and routes it to the strongest statically bundled codec, linking only the host C runtime.
+          </p>
+          <div class="codec-list" role="group" aria-label="Bundled compression codecs" data-reveal style="--d:140ms">
+            <button type="button" class="codec-btn" data-codec="bzip3" aria-pressed="true">
+              <span class="codec-btn__name"><span class="codec-btn__slab" aria-hidden="true"></span>Bzip3</span>
+              <span class="codec-btn__stat tabular">8.81× C headers</span>
+            </button>
+            <button type="button" class="codec-btn" data-codec="lzma2-bcj" aria-pressed="false">
+              <span class="codec-btn__name"><span class="codec-btn__slab" aria-hidden="true"></span>LZMA2 + BCJ</span>
+              <span class="codec-btn__stat tabular">3.13× ELF binaries</span>
+            </button>
+            <button type="button" class="codec-btn" data-codec="zstd" aria-pressed="false">
+              <span class="codec-btn__name"><span class="codec-btn__slab" aria-hidden="true"></span>Zstd</span>
+              <span class="codec-btn__stat tabular">487.9 MiB/s fast</span>
+            </button>
+            <button type="button" class="codec-btn" data-codec="ppmd" aria-pressed="false">
+              <span class="codec-btn__name"><span class="codec-btn__slab" aria-hidden="true"></span>PPMd7</span>
+              <span class="codec-btn__stat tabular">8.70× at 28.6 MiB/s</span>
+            </button>
+            <button type="button" class="codec-btn" data-codec="lzma2" aria-pressed="false">
+              <span class="codec-btn__name"><span class="codec-btn__slab" aria-hidden="true"></span>LZMA2</span>
+              <span class="codec-btn__stat tabular">4.89× CSV telemetry</span>
+            </button>
+            <button type="button" class="codec-btn" data-codec="lz4" aria-pressed="false">
+              <span class="codec-btn__name"><span class="codec-btn__slab" aria-hidden="true"></span>LZ4 &amp; Raw Bypass</span>
+              <span class="codec-btn__stat tabular">Zero-copy skip</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="codecs-visual">
+          <figure class="photo-frame chamfer-lg" data-reveal style="--d:90ms">
+            <img class="scroll-drift" src="site/img/slab-layers.jpg" alt="Macro view of angled dark machined metal slabs separated by a lime precision channel" width="1200" height="896" loading="lazy">
+          </figure>
+          <div class="codec-readout chamfer-md tabular" aria-live="polite" id="codec-readout" data-reveal style="--d:160ms">
+            <p class="codec-readout__summary" id="codec-desc">
+              BWT + LZP + context modeling via statically linked libbzip3. Auto-routed for UTF-8 source trees, CSV telemetry, and structured logs in small and max presets.
+            </p>
+            <div class="codec-metric">
+              <span class="codec-metric__val" id="codec-csv">4.70×</span>
+              <span class="codec-metric__label" id="codec-csv-sub">8 MiB CSV · 15.5 MiB/s</span>
+            </div>
+            <div class="codec-metric">
+              <span class="codec-metric__val" id="codec-elf">2.79×</span>
+              <span class="codec-metric__label" id="codec-elf-sub">8 MiB ELF · 13.1 MiB/s</span>
+            </div>
+            <div class="codec-metric">
+              <span class="codec-metric__val" id="codec-hdr">8.81×</span>
+              <span class="codec-metric__label" id="codec-hdr-sub">4 MiB C Headers · 20.5 MiB/s</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 3: Interactive Cluster & Codec Workload Planner (Instrument #2, Obsidian Band) -->
+    <section class="band obsidian-band" id="planner" aria-labelledby="planner-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="planner-heading" data-reveal>Plan a cluster run</h2>
+          <p class="section-head__body" data-reveal style="--d:70ms">
+            Select a dataset profile, preset, and host count to inspect the auto-routed slab codec, measured README figures, encrypted wire spec, and exact CLI command.
+          </p>
+        </div>
+
+        <div data-ui="planner" data-reveal style="--d:120ms">
+          <div class="planner__controls">
+            <div class="control-group">
+              <span class="control-label" id="lbl-dataset">Dataset type</span>
+              <div class="seg-grid" role="group" aria-labelledby="lbl-dataset">
+                <button type="button" class="seg-btn" data-group="dataset" data-val="csv" aria-pressed="true">Telemetry CSV</button>
+                <button type="button" class="seg-btn" data-group="dataset" data-val="elf" aria-pressed="false">Compiled ELF Binaries</button>
+                <button type="button" class="seg-btn" data-group="dataset" data-val="src" aria-pressed="false">Source Tree</button>
+                <button type="button" class="seg-btn" data-group="dataset" data-val="mixed" aria-pressed="false">Mixed Backup</button>
+              </div>
+            </div>
+
+            <div class="control-group">
+              <span class="control-label" id="lbl-preset">Compression preset</span>
+              <div class="seg-grid seg-grid--four" role="group" aria-labelledby="lbl-preset">
+                <button type="button" class="seg-btn seg-btn--center" data-group="preset" data-val="fast" aria-pressed="false">fast</button>
+                <button type="button" class="seg-btn seg-btn--center" data-group="preset" data-val="balanced" aria-pressed="false">balanced</button>
+                <button type="button" class="seg-btn seg-btn--center" data-group="preset" data-val="small" aria-pressed="true">small</button>
+                <button type="button" class="seg-btn seg-btn--center" data-group="preset" data-val="max" aria-pressed="false">max</button>
+              </div>
+            </div>
+
+            <div class="control-group">
+              <span class="control-label" id="lbl-nodes">Cluster node count</span>
+              <div class="seg-grid seg-grid--four" role="group" aria-labelledby="lbl-nodes">
+                <button type="button" class="seg-btn seg-btn--center tabular" data-group="nodes" data-val="1" aria-pressed="false">1 host</button>
+                <button type="button" class="seg-btn seg-btn--center tabular" data-group="nodes" data-val="3" aria-pressed="true">3 nodes</button>
+                <button type="button" class="seg-btn seg-btn--center tabular" data-group="nodes" data-val="8" aria-pressed="false">8 nodes</button>
+                <button type="button" class="seg-btn seg-btn--center tabular" data-group="nodes" data-val="32" aria-pressed="false">32 nodes</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="planner__output" aria-live="polite">
+            <div class="output-grid tabular">
+              <div class="output-cell">
+                <span class="output-cell__k">Routed slab codec</span>
+                <span class="output-cell__v output-cell__v--accent" id="out-codec">Bzip3 (BWT+LZP+CM)</span>
+                <span class="output-cell__sub" id="out-codec-sub">Auto-classified &lt;0.05 ms per slab</span>
+              </div>
+              <div class="output-cell">
+                <span class="output-cell__k">Measured ratio</span>
+                <span class="output-cell__v" id="out-ratio">4.70× to 4.92×</span>
+                <span class="output-cell__sub" id="out-ratio-sub">8 MiB 1C Bzip3 · 256 MiB 3-node test</span>
+              </div>
+              <div class="output-cell">
+                <span class="output-cell__k">Throughput &amp; cluster scaling</span>
+                <span class="output-cell__v" id="out-speed">28.8 MiB/s (2.65×)</span>
+                <span class="output-cell__sub" id="out-speed-sub">Measured 3-node 62T vs 12T local</span>
+              </div>
+              <div class="output-cell">
+                <span class="output-cell__k">Wire security &amp; dedup</span>
+                <span class="output-cell__v" id="out-wire">BLAKE3 + AES-256-GCM</span>
+                <span class="output-cell__sub" id="out-wire-sub">Auto cluster.conf · 4 TCP streams</span>
+              </div>
+            </div>
+
+            <div class="cmd-box">
+              <pre><code id="out-cmd">crushgrid pack ./telemetry-csv --preset small --streams 4 -o ./telemetry-csv.sqz</code></pre>
+              <div class="cmd-actions">
+                <button type="button" class="copy-btn" id="copy-cmd-btn">Copy command</button>
+                <a class="btn btn--sm" href="https://github.com/HusX99/crushgrid/releases/latest">Download v1.2.0</a>
+              </div>
+            </div>
+
+            <p class="planner__note" id="out-note">
+              3-node figures reflect live 5 GHz WLAN testbed runs (1 Windows coordinator + 2 Linux workers, 62T total, AES-256-GCM enabled).
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 4: How Slabs Flow (Signal Lime Precision Hardware Schematic Band) -->
+    <section class="band lime-band" id="pipeline" aria-labelledby="pipeline-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="pipeline-heading" data-reveal>Many slabs into one archive</h2>
+          <p class="section-head__body" data-reveal style="--d:70ms">
+            Disordered directory trees are sliced into content-classified slabs, pulled by idle workers across your LAN or VPN, and written into a seekable .sqz v3 container with O(1) parallel extraction.
+          </p>
+        </div>
+
+        <div class="flow-diagram" data-reveal style="--d:120ms">
+          <svg viewBox="0 0 1200 220" role="img" aria-label="Chamfered compression slabs moving from scattered input on the left, through a three-lane work-stealing ribbon in the center, into ordered deduplicated archive rows on the right">
+            <!-- Left third: scattered heterogeneous slabs -->
+            <g fill="#090a0c" opacity="0.28">
+              <polygon points="12,18 32,18 38,24 38,38 18,38 12,32"/>
+              <polygon points="56,34 76,34 82,40 82,54 62,54 56,48"/>
+              <polygon points="104,14 124,14 130,20 130,34 110,34 104,28"/>
+              <polygon points="148,46 168,46 174,52 174,66 154,66 148,60"/>
+              <polygon points="204,22 224,22 230,28 230,42 210,42 204,36"/>
+              <polygon points="262,54 282,54 288,60 288,74 268,74 262,68"/>
+              <polygon points="318,28 338,28 344,34 344,48 324,48 318,42"/>
+              <polygon points="22,82 42,82 48,88 48,102 28,102 22,96"/>
+              <polygon points="84,96 104,96 110,102 110,116 90,116 84,110"/>
+              <polygon points="140,126 160,126 166,132 166,146 146,146 140,140"/>
+              <polygon points="220,146 240,146 246,152 246,166 226,166 220,160"/>
+              <polygon points="292,162 312,162 318,168 318,182 298,182 292,176"/>
+              <polygon points="36,168 56,168 62,174 62,188 42,188 36,182"/>
+              <polygon points="110,184 130,184 136,190 136,204 116,204 110,198"/>
+              <polygon points="190,190 210,190 216,196 216,210 196,210 190,204"/>
+              <polygon points="266,192 286,192 292,198 292,212 272,212 266,206"/>
+            </g>
+            <g fill="#090a0c" opacity="0.62">
+              <polygon points="44,60 64,60 70,66 70,80 50,80 44,74"/>
+              <polygon points="122,68 142,68 148,74 148,88 128,88 122,82"/>
+              <polygon points="184,84 204,84 210,90 210,104 190,104 184,98"/>
+              <polygon points="244,96 264,96 270,102 270,116 250,116 244,110"/>
+              <polygon points="304,80 324,80 330,86 330,100 310,100 304,94"/>
+              <polygon points="68,136 88,136 94,142 94,156 74,156 68,150"/>
+              <polygon points="172,158 192,158 198,164 198,178 178,178 172,172"/>
+              <polygon points="256,128 276,128 282,134 282,148 262,148 256,142"/>
+              <polygon points="334,124 354,124 360,130 360,144 340,144 334,138"/>
+              <polygon points="356,64 376,64 382,70 382,84 362,84 356,78"/>
+            </g>
+            <!-- Middle third: tight 3-lane work-stealing ribbon -->
+            <g fill="#090a0c">
+              <polygon points="402,74 426,74 432,80 432,94 408,94 402,88"/>
+              <polygon points="442,74 466,74 472,80 472,94 448,94 442,88"/>
+              <polygon points="482,74 506,74 512,80 512,94 488,94 482,88"/>
+              <polygon points="522,74 546,74 552,80 552,94 528,94 522,88"/>
+              <polygon points="562,74 586,74 592,80 592,94 568,94 562,88"/>
+              <polygon points="602,74 626,74 632,80 632,94 608,94 602,88"/>
+              <polygon points="642,74 666,74 672,80 672,94 648,94 642,88"/>
+              <polygon points="682,74 706,74 712,80 712,94 688,94 682,88"/>
+              <polygon points="722,74 746,74 752,80 752,94 728,94 722,88"/>
+              <polygon points="762,74 786,74 792,80 792,94 768,94 762,88"/>
+
+              <polygon points="402,102 426,102 432,108 432,122 408,122 402,116"/>
+              <polygon points="442,102 466,102 472,108 472,122 448,122 442,116"/>
+              <polygon points="482,102 506,102 512,108 512,122 488,122 482,116"/>
+              <polygon points="522,102 546,102 552,108 552,122 528,122 522,116"/>
+              <polygon points="562,102 586,102 592,108 592,122 568,122 562,116"/>
+              <polygon points="602,102 626,102 632,108 632,122 608,122 602,116"/>
+              <polygon points="642,102 666,102 672,108 672,122 648,122 642,116"/>
+              <polygon points="682,102 706,102 712,108 712,122 688,122 682,116"/>
+              <polygon points="722,102 746,102 752,108 752,122 728,122 722,116"/>
+              <polygon points="762,102 786,102 792,108 792,122 768,122 762,116"/>
+
+              <polygon points="402,130 426,130 432,136 432,150 408,150 402,144"/>
+              <polygon points="442,130 466,130 472,136 472,150 448,150 442,144"/>
+              <polygon points="482,130 506,130 512,136 512,150 488,150 482,144"/>
+              <polygon points="522,130 546,130 552,136 552,150 528,150 522,144"/>
+              <polygon points="562,130 586,130 592,136 592,150 568,150 562,144"/>
+              <polygon points="602,130 626,130 632,136 632,150 608,150 602,144"/>
+              <polygon points="642,130 666,130 672,136 672,150 648,150 642,144"/>
+              <polygon points="682,130 706,130 712,136 712,150 688,150 682,144"/>
+              <polygon points="722,130 746,130 752,136 752,150 728,150 722,144"/>
+              <polygon points="762,130 786,130 792,136 792,150 768,150 762,144"/>
+            </g>
+            <!-- Right third: ordered deduplicated seekable .sqz v3 rows -->
+            <g fill="#090a0c">
+              <polygon points="834,30 894,30 902,38 902,56 842,56 834,48"/>
+              <polygon points="914,30 974,30 982,38 982,56 922,56 914,48"/>
+              <polygon points="994,30 1054,30 1062,38 1062,56 1002,56 994,48"/>
+              <polygon points="1074,30 1184,30 1192,38 1192,56 1082,56 1074,48"/>
+
+              <polygon points="834,74 894,74 902,82 902,100 842,100 834,92"/>
+              <polygon points="914,74 974,74 982,82 982,100 922,100 914,92"/>
+              <polygon points="994,74 1054,74 1062,82 1062,100 1002,100 994,92"/>
+              <polygon points="1074,74 1184,74 1192,82 1192,100 1082,100 1074,92"/>
+
+              <polygon points="834,118 894,118 902,126 902,144 842,144 834,136"/>
+              <polygon points="914,118 974,118 982,126 982,144 922,144 914,136"/>
+              <polygon points="994,118 1054,118 1062,126 1062,144 1002,144 994,136"/>
+              <polygon points="1074,118 1184,118 1192,126 1192,144 1082,144 1074,136"/>
+
+              <polygon points="834,162 894,162 902,170 902,188 842,188 834,180"/>
+              <polygon points="914,162 974,162 982,170 982,188 922,188 914,180"/>
+              <polygon points="994,162 1054,162 1062,170 1062,188 1002,188 994,180"/>
+              <polygon points="1074,162 1184,162 1192,170 1192,188 1082,188 1074,180"/>
+            </g>
+          </svg>
+        </div>
+
+        <div class="flow-thirds">
+          <div class="flow-col" data-reveal style="--d:0ms">
+            <h3>Gather</h3>
+            <p>Splits files into bounded slabs, classifies UTF-8 text, x86 binaries, and media in under 0.05 ms, and drops duplicate slabs via BLAKE3.</p>
+          </div>
+          <div class="flow-col" data-reveal style="--d:90ms">
+            <h3>Steal</h3>
+            <p>Credit-gated workers pull jobs over AES-256-GCM authenticated TCP across 2 to 100+ hosts with adaptive wire pre-shrinking and failover.</p>
+          </div>
+          <div class="flow-col" data-reveal style="--d:180ms">
+            <h3>Archive</h3>
+            <p>Emits a seekable .sqz v3 container with 1-byte per-slab codec tags and bounded ByteBudget memory ceilings for parallel extraction.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 5: Measured Benchmarks (Instrument #3, Obsidian Band) -->
+    <section class="band obsidian-band" id="benchmarks" aria-labelledby="benchmarks-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="benchmarks-heading" data-reveal>Measured against standard tools</h2>
+          <p class="section-head__body" data-reveal style="--d:70ms">
+            Live single-host comparison on an identical 14.71 MiB mixed directory (Rust source, 95,000 CSV rows, ELF64 binaries) paired with a 3-node 62T 5 GHz WLAN cluster run under AES-256-GCM.
+          </p>
+        </div>
+
+        <div data-ui="benchmarks" data-reveal style="--d:120ms">
+          <div>
+            <div class="bench-bar-head">
+              <span class="bench-title" id="bench-chart-title">Single-host throughput (14.71 MiB mixed)</span>
+              <div class="bench-toggle" role="group" aria-label="Benchmark chart metric">
+                <button type="button" class="toggle-btn" data-metric="speed" aria-pressed="true">Throughput</button>
+                <button type="button" class="toggle-btn" data-metric="ratio" aria-pressed="false">Ratio</button>
+              </div>
+            </div>
+            <div class="bench-rows tabular" id="bench-rows">
+              <div class="bench-row bench-row--cg" data-speed="487.9" data-ratio="4.30">
+                <span class="bench-row__name">CrushGrid fast</span>
+                <div class="bench-row__track"><div class="bench-row__fill" style="width:100%"></div></div>
+                <span class="bench-row__val">487.9 MiB/s</span>
+              </div>
+              <div class="bench-row" data-speed="361.9" data-ratio="4.63">
+                <span class="bench-row__name">tar + zstd -T0 -3</span>
+                <div class="bench-row__track"><div class="bench-row__fill" style="width:74.2%"></div></div>
+                <span class="bench-row__val">361.9 MiB/s</span>
+              </div>
+              <div class="bench-row bench-row--cg" data-speed="264.5" data-ratio="4.63">
+                <span class="bench-row__name">CrushGrid balanced</span>
+                <div class="bench-row__track"><div class="bench-row__fill" style="width:54.2%"></div></div>
+                <span class="bench-row__val">264.5 MiB/s</span>
+              </div>
+              <div class="bench-row bench-row--cg" data-speed="68.1" data-ratio="6.05">
+                <span class="bench-row__name">CrushGrid max</span>
+                <div class="bench-row__track"><div class="bench-row__fill" style="width:14%"></div></div>
+                <span class="bench-row__val">68.1 MiB/s</span>
+              </div>
+              <div class="bench-row bench-row--cg" data-speed="58.0" data-ratio="5.81">
+                <span class="bench-row__name">CrushGrid small</span>
+                <div class="bench-row__track"><div class="bench-row__fill" style="width:11.9%"></div></div>
+                <span class="bench-row__val">58.0 MiB/s</span>
+              </div>
+              <div class="bench-row" data-speed="41.5" data-ratio="3.45">
+                <span class="bench-row__name">tar + gzip -6 (1T)</span>
+                <div class="bench-row__track"><div class="bench-row__fill" style="width:8.5%"></div></div>
+                <span class="bench-row__val">41.5 MiB/s</span>
+              </div>
+              <div class="bench-row" data-speed="23.4" data-ratio="4.93">
+                <span class="bench-row__name">tar + bzip2 -9 (1T)</span>
+                <div class="bench-row__track"><div class="bench-row__fill" style="width:4.8%"></div></div>
+                <span class="bench-row__val">23.4 MiB/s</span>
+              </div>
+              <div class="bench-row" data-speed="6.7" data-ratio="7.09">
+                <span class="bench-row__name">tar + zstd -T0 -19</span>
+                <div class="bench-row__track"><div class="bench-row__fill" style="width:3.5%"></div></div>
+                <span class="bench-row__val">6.7 MiB/s</span>
+              </div>
+              <div class="bench-row" data-speed="5.7" data-ratio="7.73">
+                <span class="bench-row__name">tar + xz -T0 -6</span>
+                <div class="bench-row__track"><div class="bench-row__fill" style="width:3%"></div></div>
+                <span class="bench-row__val">5.7 MiB/s</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="cluster-panel">
+            <span class="cluster-panel__head">3-Node Cluster Testbed (62T)</span>
+            <span class="cluster-panel__sub">Windows 12T coordinator + 2 Linux workers (32T + 20T) over shared 5 GHz WLAN with AES-256-GCM.</span>
+            <table class="cluster-table">
+              <thead>
+                <tr>
+                  <th scope="col">Workload</th>
+                  <th scope="col" class="num">Local</th>
+                  <th scope="col" class="num">Cluster</th>
+                  <th scope="col" class="num">Gain</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>256 MiB mixed (zstd19)</td>
+                  <td class="num">12.0 MiB/s</td>
+                  <td class="num">35.1 MiB/s</td>
+                  <td class="speedup">2.91×</td>
+                </tr>
+                <tr>
+                  <td>256 MiB CSV (zstd19)</td>
+                  <td class="num">8.3 MiB/s</td>
+                  <td class="num">23.3 MiB/s</td>
+                  <td class="speedup">2.81×</td>
+                </tr>
+                <tr>
+                  <td>256 MiB CSV (lzma2 L6)</td>
+                  <td class="num">10.9 MiB/s</td>
+                  <td class="num">28.8 MiB/s</td>
+                  <td class="speedup">2.65×</td>
+                </tr>
+                <tr>
+                  <td>128 MiB PE (lzma2 L6)</td>
+                  <td class="num">22.9 MiB/s</td>
+                  <td class="num">39.6 MiB/s</td>
+                  <td class="speedup">1.73×</td>
+                </tr>
+                <tr>
+                  <td>185.5 GiB CSV</td>
+                  <td class="num">45.2 GiB</td>
+                  <td class="num">69.1 MiB/s</td>
+                  <td class="speedup">4.10×</td>
+                </tr>
+              </tbody>
+            </table>
+            <span class="cluster-footnote">CrushGrid max finishes 11.9× faster than tar + xz -6 while keeping independent slabs, BLAKE3 dedup, and N-node scaling.</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 6: Four Compression Presets That Step Up (Carbon Band) -->
+    <section class="band--tight carbon-band" id="presets" aria-labelledby="presets-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="presets-heading" data-reveal>Four compression presets</h2>
+          <p class="section-head__body" data-reveal style="--d:70ms">
+            Each preset trades wall speed for tighter density on a clean step, from 487.9 MiB/s scratch runs to multi-codec cold archival.
+          </p>
+        </div>
+
+        <div class="presets-grid tabular">
+          <article class="preset-step preset-step--1" data-reveal style="--d:0ms">
+            <div class="preset-step__body">
+              <h3>fast</h3>
+              <div class="preset-step__metric">4.30×</div>
+              <ul class="preset-step__list">
+                <li>487.9 MiB/s on 14.71 MiB mixed</li>
+                <li>Zstd L3 with BLAKE3 slab dedup</li>
+                <li>Scratch backups and fast LAN links</li>
+              </ul>
+            </div>
+            <button type="button" class="preset-step__foot" data-pick-preset="fast">Configure fast in planner</button>
+          </article>
+
+          <article class="preset-step preset-step--2" data-reveal style="--d:70ms">
+            <div class="preset-step__body">
+              <h3>balanced</h3>
+              <div class="preset-step__metric">4.63×</div>
+              <ul class="preset-step__list">
+                <li>264.5 MiB/s everyday default</li>
+                <li>Zstd L9 + LDM long-distance matching</li>
+                <li>Matches zstd -3 size with dedup</li>
+                <li>Parallel O(1) archive extraction</li>
+              </ul>
+            </div>
+            <button type="button" class="preset-step__foot" data-pick-preset="balanced">Configure balanced in planner</button>
+          </article>
+
+          <article class="preset-step preset-step--3" data-reveal style="--d:140ms">
+            <div class="preset-step__body">
+              <h3>small</h3>
+              <div class="preset-step__metric">5.81×</div>
+              <ul class="preset-step__list">
+                <li>58.0 MiB/s (10× faster than xz -6)</li>
+                <li>Auto Bzip3 for text and CSV slabs</li>
+                <li>Auto LZMA2+BCJ for x86 binaries</li>
+                <li>LZMA2 L6 mixed plus raw media bypass</li>
+                <li>Zero external codec dependencies</li>
+              </ul>
+            </div>
+            <button type="button" class="preset-step__foot" data-pick-preset="small">Configure small in planner</button>
+          </article>
+
+          <article class="preset-step preset-step--4" data-reveal style="--d:210ms">
+            <div class="preset-step__body">
+              <h3>max</h3>
+              <div class="preset-step__metric">6.05×</div>
+              <ul class="preset-step__list">
+                <li>68.1 MiB/s (11.9× faster than xz -6)</li>
+                <li>Auto Bzip3 16M blocks for code &amp; text</li>
+                <li>Auto LZMA2+BCJ L9 for executables</li>
+                <li>Auto LZMA2 L9 for mixed binary slabs</li>
+                <li>Cold archival with full cluster scale</li>
+                <li>Explicit --codec and --level overrides</li>
+              </ul>
+            </div>
+            <button type="button" class="preset-step__foot" data-pick-preset="max">Configure max in planner</button>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 7: Heterogeneous Cluster & OS TCP Tuner (Obsidian Band) -->
+    <section class="band obsidian-band" id="cluster" aria-labelledby="cluster-heading">
+      <div class="wrap cluster-split">
+        <figure class="cluster-photo" data-reveal style="--d:0ms">
+          <img class="scroll-drift" src="site/img/cluster-rack.jpg" alt="Three stacked black industrial compute nodes connected by braided cables with lime chamfered vertical bezels" width="896" height="1200" loading="lazy">
+        </figure>
+
+        <div class="cluster-content">
+          <h2 id="cluster-heading" data-reveal style="--d:60ms">Built for real clusters</h2>
+          <p data-reveal style="--d:110ms">
+            Run the exact same binary as coordinator or remote worker across Linux, Windows, and macOS over LAN, Tailscale, WireGuard, or cloud links, backed by hardened OS network tuning scripts.
+          </p>
+
+          <div class="cluster-specs">
+            <div class="spec-item" data-reveal style="--d:150ms">
+              <h3><span class="spec-slab" aria-hidden="true"></span>OS TCP &amp; sysctl tuner</h3>
+              <p>One-command Linux BBR, fq qdisc, and 16 MiB socket autotuning, plus Windows RFC 1323 timestamps and port 7878 firewall setup.</p>
+              <span class="spec-item__meta">tune-linux.sh &amp; tune-windows.ps1 with full --revert</span>
+            </div>
+
+            <div class="spec-item" data-reveal style="--d:210ms">
+              <h3><span class="spec-slab" aria-hidden="true"></span>Zero-config init &amp; probe</h3>
+              <p>Generates 256-bit OS CSPRNG tokens with atomic 0600 permissions, then checks TCP stacks, RAM budgets, and wire speed via doctor and net-bench.</p>
+              <span class="spec-item__meta">crushgrid init · doctor · probe · net-bench</span>
+            </div>
+
+            <div class="spec-item" data-reveal style="--d:270ms">
+              <h3><span class="spec-slab" aria-hidden="true"></span>Natural-language CLI</h3>
+              <p>Translate plain-English archiving goals into exact flags offline with crushgrid do or ask, and inspect the command first with --dry-run.</p>
+              <span class="spec-item__meta">Offline parser with zero telemetry</span>
+            </div>
+
+            <div class="spec-item" data-reveal style="--d:330ms">
+              <h3><span class="spec-slab" aria-hidden="true"></span>Hardened v1.2.0 wire</h3>
+              <p>Enforces mandatory non-zero XXH3-64 frame integrity on AuthOnly frames, byte-scaled I/O deadlines for 32 to 136 MiB slabs, and fast-fail shrink guards.</p>
+              <span class="spec-item__meta">Mutual BLAKE3 auth + AES-256-GCM default</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 8: Technical Questions (Carbon Band, Dark Filled-Tile Accordion) -->
+    <section class="band carbon-band" id="faq" aria-labelledby="faq-heading">
+      <div class="wrap faq-grid">
+        <div class="faq-aside" data-reveal>
+          <h2 id="faq-heading">Technical questions</h2>
+          <p>
+            Straight answers on cluster encryption, static codec bundling, archive compatibility, and WAN failover. Full specifications live in the repository documentation.
+          </p>
+          <a class="text-link" href="https://github.com/HusX99/crushgrid/blob/main/docs/ARCHITECTURE.md">Read architecture docs</a>
+        </div>
+
+        <div class="faq-list" data-reveal style="--d:100ms">
+          <details class="faq-tile" name="cg-faq" open>
+            <summary>
+              <span>How does CrushGrid encrypt and verify cluster traffic?</span>
+              <span class="faq-plus" aria-hidden="true"></span>
+            </summary>
+            <p class="faq-tile__answer">
+              Every session performs mutual BLAKE3 challenge-response authentication with 32-byte OS CSPRNG nonces and derives a per-session 256-bit AES-256-GCM key. Release v1.2.0 also enforces mandatory non-zero XXH3-64 frame integrity on AuthOnly VPN sessions.
+            </p>
+          </details>
+
+          <details class="faq-tile" name="cg-faq">
+            <summary>
+              <span>Do worker nodes need zstd, xz, or bzip3 installed?</span>
+              <span class="faq-plus" aria-hidden="true"></span>
+            </summary>
+            <p class="faq-tile__answer">
+              No. All six codecs (libzstd, liblzma, libbzip3, pure-Rust PPMd7, and LZ4) are statically bundled into one executable that links only the host OS C runtime. The same binary runs as coordinator or worker.
+            </p>
+          </details>
+
+          <details class="faq-tile" name="cg-faq">
+            <summary>
+              <span>Why is CrushGrid max 11.9× faster than tar + xz -6?</span>
+              <span class="faq-plus" aria-hidden="true"></span>
+            </summary>
+            <p class="faq-tile__answer">
+              Independent content-classified slabs route text to Bzip3 and x86 binaries to LZMA2+BCJ across all CPU threads and remote workers, trading a modest solid-stream gap against xz for an 11.9× speedup, BLAKE3 dedup, and parallel extraction.
+            </p>
+          </details>
+
+          <details class="faq-tile" name="cg-faq">
+            <summary>
+              <span>What happens if a worker drops offline during a pack?</span>
+              <span class="faq-plus" aria-hidden="true"></span>
+            </summary>
+            <p class="faq-tile__answer">
+              The pull-based credit-gated scheduler uses byte-length-scaled frame deadlines, detects stalled or offline hosts cleanly, re-queues in-flight slabs up to three retries, and finishes the archive across surviving nodes.
+            </p>
+          </details>
+
+          <details class="faq-tile" name="cg-faq">
+            <summary>
+              <span>How does CrushGrid perform over Tailscale, WireGuard, or cloud links?</span>
+              <span class="faq-plus" aria-hidden="true"></span>
+            </summary>
+            <p class="faq-tile__answer">
+              Bind workers to VPN interface IPs, enable wire_codec = zstd1 to pre-shrink compressible slabs before upload, tune streams between 4 and 8 to fill high-RTT links, and keep default AES-256-GCM active on public networks.
+            </p>
+          </details>
+
+          <details class="faq-tile" name="cg-faq">
+            <summary>
+              <span>Are legacy .sqz v2 archives from squiz-archive supported?</span>
+              <span class="faq-plus" aria-hidden="true"></span>
+            </summary>
+            <p class="faq-tile__answer">
+              Yes. CrushGrid reads .sqz v2 and v3 archives and preserves PSK derivation, within current 64 MiB slab and 256-component path bounds. Upgrade coordinators and workers together because older HelloServer handshakes are incompatible.
+            </p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 9: Closing CTA (Obsidian Band) -->
+    <section class="band obsidian-band close-cta" id="release" aria-labelledby="release-heading">
+      <div class="wrap close-grid">
+        <figure class="close-photo" data-reveal style="--d:0ms">
+          <img src="site/img/hero-press.jpg" alt="Close detail of the lime chamfered crown on CrushGrid's obsidian hydraulic press" width="1376" height="768" loading="lazy">
+        </figure>
+
+        <div class="close-copy">
+          <h2 id="release-heading" data-reveal style="--d:70ms">Ship release v1.2.0</h2>
+          <p data-reveal style="--d:130ms">
+            Download verified single-file release binaries with statically bundled codecs and SHA-256 checksums, or build locally from source with Rust 1.88+ and native AVX2/AES-NI flags.
+          </p>
+          <ul class="release-list" data-reveal style="--d:190ms">
+            <li><strong>crushgrid-linux-x86_64-musl.tar.gz</strong> · Static Linux musl executable &amp; notices</li>
+            <li><strong>crushgrid_1.2.0_amd64.deb</strong> · Native Debian, Fedora .rpm &amp; Alpine .apk packages</li>
+            <li><strong>crushgrid-windows-x86_64.zip</strong> · Windows x86_64 &amp; macOS arm64 release archives</li>
+          </ul>
+          <div class="close-actions" data-reveal style="--d:250ms">
+            <a class="btn" href="https://github.com/HusX99/crushgrid/releases/latest">Download v1.2.0</a>
+            <a class="text-link" href="https://github.com/HusX99/crushgrid">Browse source on GitHub</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <!-- Footer mark built from stepped chamfered carbon blocks -->
+      <div class="footer-mark" data-reveal>
+        <svg viewBox="0 0 1200 184" role="img" aria-label="CRUSHGRID constructed from nine stepped chamfered blocks">
+          <g>
+            <!-- C -->
+            <polygon points="0,42 114,42 128,56 128,184 0,184" fill="#191c21"/>
+            <text x="64" y="156" text-anchor="middle" fill="#f5f6f7" font-family="Space Grotesk, sans-serif" font-weight="600" font-size="88">C</text>
+            <!-- R -->
+            <polygon points="134,18 248,18 262,32 262,184 134,184" fill="#191c21"/>
+            <text x="198" y="156" text-anchor="middle" fill="#f5f6f7" font-family="Space Grotesk, sans-serif" font-weight="600" font-size="88">R</text>
+            <!-- U -->
+            <polygon points="268,54 382,54 396,68 396,184 268,184" fill="#191c21"/>
+            <text x="332" y="156" text-anchor="middle" fill="#f5f6f7" font-family="Space Grotesk, sans-serif" font-weight="600" font-size="88">U</text>
+            <!-- S -->
+            <polygon points="402,26 516,26 530,40 530,184 402,184" fill="#191c21"/>
+            <text x="466" y="156" text-anchor="middle" fill="#f5f6f7" font-family="Space Grotesk, sans-serif" font-weight="600" font-size="88">S</text>
+            <!-- H -->
+            <polygon points="536,64 650,64 664,78 664,184 536,184" fill="#191c21"/>
+            <text x="600" y="156" text-anchor="middle" fill="#f5f6f7" font-family="Space Grotesk, sans-serif" font-weight="600" font-size="88">H</text>
+            <!-- G (Signal Lime Slab) -->
+            <polygon points="670,0 784,0 798,14 798,184 670,184" fill="#c8f560"/>
+            <text x="734" y="156" text-anchor="middle" fill="#090a0c" font-family="Space Grotesk, sans-serif" font-weight="600" font-size="88">G</text>
+            <!-- R -->
+            <polygon points="804,36 918,36 932,50 932,184 804,184" fill="#191c21"/>
+            <text x="868" y="156" text-anchor="middle" fill="#f5f6f7" font-family="Space Grotesk, sans-serif" font-weight="600" font-size="88">R</text>
+            <!-- I -->
+            <polygon points="938,62 1052,62 1066,76 1066,184 938,184" fill="#191c21"/>
+            <text x="1002" y="156" text-anchor="middle" fill="#f5f6f7" font-family="Space Grotesk, sans-serif" font-weight="600" font-size="88">I</text>
+            <!-- D (Signal Lime Slab) -->
+            <polygon points="1072,14 1186,14 1200,28 1200,184 1072,184" fill="#c8f560"/>
+            <text x="1136" y="156" text-anchor="middle" fill="#090a0c" font-family="Space Grotesk, sans-serif" font-weight="600" font-size="88">D</text>
+          </g>
+        </svg>
+      </div>
+
+      <div class="footer-cols">
+        <div class="footer-col" data-reveal style="--d:0ms">
+          <h3>CrushGrid</h3>
+          <ul>
+            <li><a href="https://github.com/HusX99/crushgrid">GitHub Repository</a></li>
+            <li><a href="https://github.com/HusX99/crushgrid/releases/latest">v1.2.0 Releases</a></li>
+            <li><a href="https://github.com/HusX99/crushgrid/blob/main/CHANGELOG.md">Changelog</a></li>
+            <li><a href="https://github.com/HusX99/crushgrid/blob/main/THIRD_PARTY_NOTICES.md">Third-Party Notices</a></li>
+          </ul>
+        </div>
+
+        <div class="footer-col" data-reveal style="--d:60ms">
+          <h3>Documentation</h3>
+          <ul>
+            <li><a href="https://github.com/HusX99/crushgrid/blob/main/docs/ALGORITHMS.md">Codec Selection &amp; Auto-Routing</a></li>
+            <li><a href="https://github.com/HusX99/crushgrid/blob/main/docs/ARCHITECTURE.md">Architecture &amp; Security</a></li>
+            <li><a href="https://github.com/HusX99/crushgrid/blob/main/docs/CLUSTER_SETUP.md">Cluster Deployment Guide</a></li>
+            <li><a href="https://github.com/HusX99/crushgrid/blob/main/docs/CLI_REFERENCE.md">CLI Reference</a></li>
+          </ul>
+        </div>
+
+        <div class="footer-col" data-reveal style="--d:120ms">
+          <h3>Sibling Tools</h3>
+          <ul>
+            <li><a href="https://github.com/HusX99/vibe-slayer">Vibe-Slayer</a></li>
+            <li><a href="https://github.com/HusX99/veilbreak">VeilBreak</a></li>
+            <li><a href="https://github.com/HusX99/proxysnare">ProxySnare</a></li>
+          </ul>
+        </div>
+
+        <div class="footer-col" data-reveal style="--d:180ms">
+          <h3>Build &amp; License</h3>
+          <p>Application code is MIT-licensed. Prebuilt binaries statically bundle libbzip3 (LGPL-3.0-only) with corresponding source archives on GitHub Releases.</p>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <span>CrushGrid v1.2.0 · Rust 1.88+ · Linux, Windows &amp; macOS</span>
+        <a class="btn btn--sm" href="#top">Back to top</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (() => {
+      // 1. Scroll reveals via IntersectionObserver (once, with bottom safety net)
+      const reveals = [...document.querySelectorAll('[data-reveal]')];
+      if (reveals.length && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        if ('IntersectionObserver' in window) {
+          const io = new IntersectionObserver((entries) => {
+            for (const entry of entries) {
+              if (entry.isIntersecting) {
+                entry.target.classList.add('is-in');
+                io.unobserve(entry.target);
+              }
+            }
+          }, { rootMargin: '0px 0px -4% 0px', threshold: 0.04 });
+          reveals.forEach((el) => io.observe(el));
+
+          const sweep = () => {
+            const bottom = window.scrollY + window.innerHeight;
+            for (const el of reveals) {
+              if (el.classList.contains('is-in')) continue;
+              const rect = el.getBoundingClientRect();
+              if (rect.top < window.innerHeight * 0.98 || bottom >= document.documentElement.scrollHeight - 40) {
+                el.classList.add('is-in');
+                io.unobserve(el);
+              }
+            }
+          };
+          addEventListener('scroll', sweep, { passive: true });
+          requestAnimationFrame(sweep);
+        } else {
+          reveals.forEach((el) => el.classList.add('is-in'));
+        }
+      }
+
+      // 2. Multi-Distro Terminal Install Switcher (Instrument #1)
+      const INSTALL_TARGETS = {
+        musl: {
+          cmd: 'curl -fsSL https://github.com/HusX99/crushgrid/releases/download/v1.2.0/crushgrid-linux-x86_64-musl.tar.gz | tar -xz && sudo install -m 0755 crushgrid /usr/local/bin/',
+          note: 'Static x86_64 musl tarball · arm64 musl & glibc tarballs also in v1.2.0 Releases'
+        },
+        deb: {
+          cmd: 'curl -fsSLO https://github.com/HusX99/crushgrid/releases/download/v1.2.0/crushgrid_1.2.0_amd64.deb && sudo apt-get install -y ./crushgrid_1.2.0_amd64.deb',
+          note: 'Debian 13 (trixie), Debian 12 & Ubuntu amd64 package · static musl binary + notices'
+        },
+        rpm: {
+          cmd: 'sudo dnf install -y https://github.com/HusX99/crushgrid/releases/download/v1.2.0/crushgrid-1.2.0-1.x86_64.rpm',
+          note: 'Fedora 42, Rocky & RHEL-compatible x86_64 RPM · runs as coordinator or remote worker'
+        },
+        apk: {
+          cmd: 'curl -fsSLO https://github.com/HusX99/crushgrid/releases/download/v1.2.0/crushgrid_1.2.0_x86_64.apk && apk add --allow-untrusted ./crushgrid_1.2.0_x86_64.apk',
+          note: 'Alpine Linux 3.21+ musl x86_64 package · zero external compression library dependencies'
+        },
+        nix: {
+          cmd: 'nix profile install github:HusX99/crushgrid',
+          note: 'Nix flake profile install · reproducible build locked to Cargo.lock (Rust 1.88+)'
+        },
+        cargo: {
+          cmd: 'cargo binstall crushgrid',
+          note: 'Prebuilt binary via cargo-binstall · or build native AVX2/AES-NI from Git source'
+        },
+        windows: {
+          cmd: 'irm https://github.com/HusX99/crushgrid/releases/download/v1.2.0/crushgrid-windows-x86_64.zip -OutFile crushgrid.zip; Expand-Archive crushgrid.zip -DestinationPath .\\crushgrid',
+          note: 'Windows x86_64 zip · crushgrid.exe + MIT & LGPL-3.0 notices'
+        },
+        macos: {
+          cmd: 'curl -fsSL https://github.com/HusX99/crushgrid/releases/download/v1.2.0/crushgrid-macos-arm64.tar.gz | tar -xz && sudo install -d /usr/local/bin && sudo install -m 0755 crushgrid /usr/local/bin/',
+          note: 'Apple Silicon (arm64) release tarball · statically bundles all 6 codecs'
+        }
+      };
+
+      const installTabs = [...document.querySelectorAll('[data-ui="install"] .install-tab')];
+      const elInstallCmd = document.getElementById('install-cmd');
+      const elInstallNote = document.getElementById('install-note');
+      const elInstallCopy = document.getElementById('install-copy-btn');
+
+      installTabs.forEach((tab) => {
+        tab.addEventListener('click', () => {
+          const spec = INSTALL_TARGETS[tab.dataset.target];
+          if (!spec) return;
+          installTabs.forEach((t) => t.setAttribute('aria-pressed', String(t === tab)));
+          elInstallCmd.textContent = spec.cmd;
+          elInstallNote.textContent = spec.note;
+        });
+      });
+
+      if (elInstallCopy) {
+        let installTimer = null;
+        elInstallCopy.addEventListener('click', async () => {
+          const text = elInstallCmd.textContent || '';
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              await navigator.clipboard.writeText(text);
+            }
+            elInstallCopy.textContent = 'Copied';
+          } catch {
+            elInstallCopy.textContent = 'Ready';
+          }
+          clearTimeout(installTimer);
+          installTimer = setTimeout(() => { elInstallCopy.textContent = 'Copy'; }, 1800);
+        });
+      }
+
+      // 3. Interactive Codec Specimen Selector (Section 2)
+      const CODECS = {
+        bzip3: {
+          desc: 'BWT + LZP + context modeling via statically linked libbzip3. Auto-routed for UTF-8 source trees, CSV telemetry, and structured logs in small and max presets.',
+          csv: '4.70×', csvSub: '8 MiB CSV · 15.5 MiB/s',
+          elf: '2.79×', elfSub: '8 MiB ELF · 13.1 MiB/s',
+          hdr: '8.81×', hdrSub: '4 MiB C Headers · 20.5 MiB/s'
+        },
+        'lzma2-bcj': {
+          desc: 'x86 Branch/Call/Jump pre-filter paired with liblzma LZMA2. Auto-selected for ELF64 and PE executables in small and max presets for top binary density.',
+          csv: '4.89×', csvSub: '8 MiB CSV · 2.7 MiB/s',
+          elf: '3.13×', elfSub: '8 MiB ELF · 3.5 MiB/s',
+          hdr: '8.39×', hdrSub: '4 MiB C Headers · 4.8 MiB/s'
+        },
+        zstd: {
+          desc: 'Statically linked libzstd powers fast (L3 at 487.9 MiB/s) and balanced (L9 + LDM at 264.5 MiB/s), plus L19 archival runs with 2.91× 3-node speedup.',
+          csv: '4.91×', csvSub: 'L19 8 MiB CSV · 4.20× at L9',
+          elf: '2.79×', elfSub: 'L19 8 MiB ELF · 71.2 MiB/s L9',
+          hdr: '8.16×', hdrSub: 'L19 4 MiB C · 109.1 MiB/s L9'
+        },
+        ppmd: {
+          desc: 'Pure-Rust PPMd7 order-8 statistical context modeling compiled directly into CrushGrid. Reaches 8.70× on C headers at 28.6 MiB/s on a single core.',
+          csv: '4.55×', csvSub: '8 MiB CSV · 9.8 MiB/s',
+          elf: '2.79×', elfSub: '8 MiB ELF · 7.4 MiB/s',
+          hdr: '8.70×', hdrSub: '4 MiB C Headers · 28.6 MiB/s'
+        },
+        lzma2: {
+          desc: 'General-purpose liblzma LZMA2 for heterogeneous mixed slabs in small (L6) and max (L9) presets, reaching 28.8 MiB/s (2.65× speedup) across 3 nodes.',
+          csv: '4.89×', csvSub: '8 MiB CSV · 2.5 MiB/s',
+          elf: '2.96×', elfSub: '8 MiB ELF · 3.6 MiB/s',
+          hdr: '8.39×', hdrSub: '4 MiB C Headers · 5.1 MiB/s'
+        },
+        lz4: {
+          desc: 'Low-latency LZ4 plus entropy-gated raw bypass skips already-compressed media with zero CPU waste and supports adaptive wire pre-shrinking.',
+          csv: '0.05 ms', csvSub: 'Slab classification overhead',
+          elf: '0 B', elfSub: 'Raw bypass header tax',
+          hdr: '2566 MiB/s', hdrSub: 'Local parallel decode burst'
+        }
+      };
+
+      const codecBtns = [...document.querySelectorAll('.codec-btn')];
+      const elDesc = document.getElementById('codec-desc');
+      const elCsv = document.getElementById('codec-csv');
+      const elCsvSub = document.getElementById('codec-csv-sub');
+      const elElf = document.getElementById('codec-elf');
+      const elElfSub = document.getElementById('codec-elf-sub');
+      const elHdr = document.getElementById('codec-hdr');
+      const elHdrSub = document.getElementById('codec-hdr-sub');
+
+      codecBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const data = CODECS[btn.dataset.codec];
+          if (!data) return;
+          codecBtns.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+          elDesc.textContent = data.desc;
+          elCsv.textContent = data.csv;
+          elCsvSub.textContent = data.csvSub;
+          elElf.textContent = data.elf;
+          elElfSub.textContent = data.elfSub;
+          elHdr.textContent = data.hdr;
+          elHdrSub.textContent = data.hdrSub;
+        });
+      });
+
+      // 4. Interactive Cluster & Codec Workload Planner (Instrument #2)
+      const PLAN_STATE = { dataset: 'csv', preset: 'small', nodes: '3' };
+
+      const PROFILES = {
+        csv: {
+          path: './telemetry-csv',
+          out: './telemetry-csv.sqz',
+          fast: {
+            codec: 'Zstd L3',
+            codecSub: 'Fixed fast slab mode + BLAKE3 dedup',
+            ratio: '4.10× to 4.30×',
+            ratioSub: 'High-speed local scratch baseline',
+            s1: '487.9 MiB/s', s1Sub: 'Measured 14.71 MiB mixed fast run',
+            s3: '69.1 MiB/s (185.5 GiB)', s3Sub: 'Measured 3-node CSV archive at L9',
+            s8: 'Link-bound on 8 hosts', s8Sub: 'Pull scheduler saturates LAN/VPN',
+            s32: 'Link-bound on 32 hosts', s32Sub: 'Use balanced/small for CPU-bound gains'
+          },
+          balanced: {
+            codec: 'Zstd L9 + LDM',
+            codecSub: 'Long-distance matching + BLAKE3 dedup',
+            ratio: '4.10× to 4.20×',
+            ratioSub: '8 MiB 1C (4.20×) · 185.5 GiB run (4.10×)',
+            s1: '68.3 MiB/s (1C)', s1Sub: '264.5 MiB/s multi-thread mixed host',
+            s3: '69.1 MiB/s (45.2 GiB out)', s3Sub: 'Measured 185.5 GiB CSV 3-node run',
+            s8: '8-host parallel LDM', s8Sub: 'Scales linearly until uplink saturates',
+            s32: '32-host fleet pipeline', s32Sub: 'Set wire_codec=zstd1 and streams=4..8'
+          },
+          small: {
+            codec: 'Bzip3 (BWT+LZP+CM)',
+            codecSub: 'Auto-classified <0.05 ms per slab',
+            ratio: '4.70× to 4.92×',
+            ratioSub: '8 MiB 1C Bzip3 (4.70×) · 3-node LZMA2 (4.92×)',
+            s1: '15.5 MiB/s (1C) · 58.0 MiB/s', s1Sub: '10× faster than tar + xz -6',
+            s3: '28.8 MiB/s (2.65×)', s3Sub: 'Measured 256 MiB CSV 3-node speedup',
+            s8: '8-node work-stealing', s8Sub: 'CPU-bound slabs scale across VPN peers',
+            s32: '32-node cloud fleet', s32Sub: 'Credit-gated AIMD across mixed CPUs'
+          },
+          max: {
+            codec: 'Bzip3 16M / Zstd L19',
+            codecSub: 'Cold archival slab routing + BLAKE3',
+            ratio: '4.94× measured',
+            ratioSub: '256 MiB CSV 3-node cluster benchmark',
+            s1: '8.3 MiB/s (12T local)', s1Sub: '68.1 MiB/s on 14.71 MiB mixed max',
+            s3: '23.3 MiB/s (2.81×)', s3Sub: 'Measured 3-node 62T vs 12T local',
+            s8: '8-node cold archival', s8Sub: 'High compute-to-wire ratio suits WAN',
+            s32: '32-node archival fleet', s32Sub: 'Byte-scaled deadlines handle 32-136 MiB slabs'
+          }
+        },
+        elf: {
+          path: './release-bins',
+          out: './release-bins.sqz',
+          fast: {
+            codec: 'Zstd L3',
+            codecSub: 'Peak speed + BLAKE3 duplicate skip',
+            ratio: '2.54× baseline',
+            ratioSub: 'Fastest local executable packing',
+            s1: '487.9 MiB/s peak', s1Sub: '0.030 s on 14.71 MiB mixed host',
+            s3: '3-node LAN burst', s3Sub: 'BLAKE3 skips identical shared libs',
+            s8: '8-node LAN fleet', s8Sub: 'Best paired with 10 GbE or --local',
+            s32: '32-node fleet', s32Sub: 'Switch to small/max for CPU-bound binaries'
+          },
+          balanced: {
+            codec: 'Zstd L9 + LDM',
+            codecSub: 'Default balanced executable mode',
+            ratio: '2.54× (8 MiB ELF)',
+            ratioSub: 'Measured single-core ELF64 corpus',
+            s1: '71.2 MiB/s (1C)', s1Sub: '264.5 MiB/s multi-thread mixed host',
+            s3: '3-node LDM cluster', s3Sub: 'Parallel slabs keep O(1) extraction',
+            s8: '8-node VPN mesh', s8Sub: 'Adaptive wire pre-shrink trims upload',
+            s32: '32-node build farm', s32Sub: 'Pull scheduler balances mixed CPU speeds'
+          },
+          small: {
+            codec: 'LZMA2 + BCJ (x86)',
+            codecSub: 'Branch/Call/Jump filter + liblzma L6',
+            ratio: '3.13× to 3.38×',
+            ratioSub: '8 MiB ELF (3.13×) · 128 MiB PE (3.38×)',
+            s1: '22.9 MiB/s (12T local)', s1Sub: '3.5 MiB/s single-core ELF64 BCJ',
+            s3: '39.6 MiB/s (1.73×)', s3Sub: 'Measured 128 MiB PE 3-node speedup',
+            s8: '8-node binary press', s8Sub: 'Ideal CPU-heavy workload for remote workers',
+            s32: '32-node release fleet', s32Sub: 'Statically bundled liblzma on every host'
+          },
+          max: {
+            codec: 'LZMA2 + BCJ L9',
+            codecSub: 'Maximum x86 executable density',
+            ratio: '3.13×+ highest ELF',
+            ratioSub: 'Top binary ratio in single-core suite',
+            s1: '68.1 MiB/s mixed max', s1Sub: '11.9× faster than tar + xz -6',
+            s3: '3-node BCJ L9 cluster', s3Sub: 'Offloads heavy L9 match-finding to workers',
+            s8: '8-node VPN/cloud', s8Sub: 'Heavy compute outweighs WAN latency',
+            s32: '32-node cold archive', s32Sub: 'Bounded ByteBudget caps RAM per worker'
+          }
+        },
+        src: {
+          path: './workspace-src',
+          out: './workspace-src.sqz',
+          fast: {
+            codec: 'Zstd L3',
+            codecSub: 'Sub-second local source snapshots',
+            ratio: '4.30×+ text/code',
+            ratioSub: 'BLAKE3 deduplicates unchanged trees',
+            s1: '487.9 MiB/s', s1Sub: 'Fastest single-host preset measured',
+            s3: '3-node LAN sync', s3Sub: 'Parallel extraction on restore',
+            s8: '8-node LAN cluster', s8Sub: 'Use --local for tiny repositories',
+            s32: '32-node fleet', s32Sub: 'Upgrade to small/max for multi-GiB repos'
+          },
+          balanced: {
+            codec: 'Zstd L9 + LDM',
+            codecSub: 'Strong dedup across source directories',
+            ratio: '4.11× to 7.28×',
+            ratioSub: '1.25 GiB 23k files (4.11×) · C headers (7.28×)',
+            s1: '109.1 MiB/s (1C C)', s1Sub: '264.5 MiB/s multi-thread host',
+            s3: '90.6 s for 1.25 GiB', s3Sub: 'Measured 23k-file dir (312 MiB out)',
+            s8: '8-node parallel pack', s8Sub: 'MultiFileStreamReader detects shrinking files',
+            s32: '32-node monorepo archive', s32Sub: 'Content-addressed BLAKE3 skips dup slabs'
+          },
+          small: {
+            codec: 'Bzip3 / PPMd7',
+            codecSub: 'Auto Bzip3 (8.81×) · optional --codec ppmd (8.70×)',
+            ratio: '8.70× to 8.81×',
+            ratioSub: '4 MiB C headers measured single-core',
+            s1: '20.5-28.6 MiB/s (1C)', s1Sub: 'Bzip3 20.5 MiB/s · PPMd7 28.6 MiB/s',
+            s3: '3-node Bzip3 cluster', s3Sub: 'Distributes text slabs across 62 threads',
+            s8: '8-node source archive', s8Sub: 'wire_codec=zstd1 shrinks slabs over VPN',
+            s32: '32-node archival grid', s32Sub: '1-byte per-slab codec ID in .sqz v3'
+          },
+          max: {
+            codec: 'Bzip3 16M Blocks',
+            codecSub: 'Deep context modeling for source & docs',
+            ratio: '8.81×+ cold source',
+            ratioSub: 'Highest text ratio in bundled suite',
+            s1: '20.5 MiB/s (1C)', s1Sub: '68.1 MiB/s mixed max · 11.9× vs xz -6',
+            s3: '3-node 16M Bzip3', s3Sub: 'Distributes heavy BWT blocks evenly',
+            s8: '8-node VPN archival', s8Sub: 'AES-256-GCM protects proprietary source',
+            s32: '32-node cold storage', s32Sub: 'Bounded 64 MiB max slab safety check'
+          }
+        },
+        mixed: {
+          path: './backups',
+          out: './backups.sqz',
+          fast: {
+            codec: 'Zstd L3',
+            codecSub: 'Single fast pass + BLAKE3 slab dedup',
+            ratio: '4.30× (3.42 MiB)',
+            ratioSub: 'Measured on 14.71 MiB mixed workload',
+            s1: '487.9 MiB/s (0.030 s)', s1Sub: 'Fastest overall vs gzip, bzip2, zstd, xz',
+            s3: '3-node LAN burst', s3Sub: 'Auto-keeps fast Zstd decode local (2566 MiB/s)',
+            s8: '8-node LAN backup', s8Sub: 'Pull work-stealing avoids stragglers',
+            s32: '32-node backup grid', s32Sub: 'Use small/max for WAN bandwidth savings'
+          },
+          balanced: {
+            codec: 'Zstd L9 + LDM',
+            codecSub: 'Default everyday mixed backup preset',
+            ratio: '4.63× (3.18 MiB)',
+            ratioSub: 'Matches tar + zstd -3 size with dedup',
+            s1: '264.5 MiB/s (0.056 s)', s1Sub: 'Measured on 14.71 MiB mixed workload',
+            s3: '3-node mixed cluster', s3Sub: 'AES-256-GCM transport + O(1) parallel extract',
+            s8: '8-node VPN cluster', s8Sub: 'Adaptive wire pre-shrinking active',
+            s32: '32-node cloud backup', s32Sub: 'Automatic failover if a node goes offline'
+          },
+          small: {
+            codec: 'Bzip3 + LZMA2-BCJ + Raw',
+            codecSub: 'Per-slab auto-routing + media raw bypass',
+            ratio: '5.81× (2.53 MiB)',
+            ratioSub: 'Measured on 14.71 MiB mixed directory',
+            s1: '58.0 MiB/s (0.253 s)', s1Sub: '10× faster than tar + xz -T0 -6',
+            s3: '3-node auto-slab', s3Sub: 'Routes text, ELF, and media independently',
+            s8: '8-node mixed mesh', s8Sub: 'wire_codec=zstd1 + 4 TCP streams',
+            s32: '32-node fleet backup', s32Sub: 'Each slab carries its own 1-byte codec tag'
+          },
+          max: {
+            codec: 'Bzip3 16M + LZMA2-BCJ L9',
+            codecSub: 'Maximum multi-codec slab routing',
+            ratio: '6.05× (2.43 MiB)',
+            ratioSub: '14.71 MiB mixed · 3.69× on 256 MiB entropy',
+            s1: '68.1 MiB/s (0.216 s)', s1Sub: '11.9× faster than tar + xz -T0 -6',
+            s3: '35.1 MiB/s (2.91×)', s3Sub: 'Measured 256 MiB mixed-entropy 3-node run',
+            s8: '8-node deep archive', s8Sub: 'CPU-heavy slabs scale across VPN peers',
+            s32: '32-node cold archive', s32Sub: 'Enforced AES-256-GCM + XXH3-64 checks'
+          }
+        }
+      };
+
+      const elOutCodec = document.getElementById('out-codec');
+      const elOutCodecSub = document.getElementById('out-codec-sub');
+      const elOutRatio = document.getElementById('out-ratio');
+      const elOutRatioSub = document.getElementById('out-ratio-sub');
+      const elOutSpeed = document.getElementById('out-speed');
+      const elOutSpeedSub = document.getElementById('out-speed-sub');
+      const elOutWire = document.getElementById('out-wire');
+      const elOutWireSub = document.getElementById('out-wire-sub');
+      const elOutCmd = document.getElementById('out-cmd');
+      const elOutNote = document.getElementById('out-note');
+
+      const updatePlanner = () => {
+        const ds = PROFILES[PLAN_STATE.dataset];
+        const pr = ds[PLAN_STATE.preset];
+        const n = PLAN_STATE.nodes;
+
+        elOutCodec.textContent = pr.codec;
+        elOutCodecSub.textContent = pr.codecSub;
+        elOutRatio.textContent = pr.ratio;
+        elOutRatioSub.textContent = pr.ratioSub;
+
+        elOutSpeed.textContent = pr['s' + n];
+        elOutSpeedSub.textContent = pr['s' + n + 'Sub'];
+
+        if (n === '1') {
+          elOutWire.textContent = 'BLAKE3 Dedup (Local)';
+          elOutWireSub.textContent = '--local skips remote cluster sockets';
+          elOutCmd.textContent = `crushgrid pack ${ds.path} --local --preset ${PLAN_STATE.preset} -o ${ds.out}`;
+          elOutNote.textContent = 'Single-host figures come directly from live x86_64 Linux README benchmarks over the 14.71 MiB mixed directory and 8 MiB single-core corpora.';
+        } else if (n === '3') {
+          elOutWire.textContent = 'BLAKE3 + AES-256-GCM';
+          elOutWireSub.textContent = 'Auto cluster.conf · 4 TCP streams';
+          elOutCmd.textContent = `crushgrid pack ${ds.path} --preset ${PLAN_STATE.preset} --streams 4 -o ${ds.out}`;
+          elOutNote.textContent = '3-node figures reflect live 5 GHz WLAN testbed runs (1 Windows coordinator + 2 Linux workers, 62T total, AES-256-GCM enabled).';
+        } else if (n === '8') {
+          elOutWire.textContent = 'BLAKE3 + AES-256-GCM';
+          elOutWireSub.textContent = 'wire_codec=zstd1 · 4 streams over VPN';
+          elOutCmd.textContent = `crushgrid pack ${ds.path} --preset ${PLAN_STATE.preset} --wire-codec zstd1 --streams 4 -o ${ds.out}`;
+          elOutNote.textContent = '8-node Tailscale or WireGuard mesh: run scripts/tune-linux.sh --persist on Linux workers and verify link speed with crushgrid net-bench.';
+        } else {
+          elOutWire.textContent = 'BLAKE3 + AES-256-GCM';
+          elOutWireSub.textContent = 'wire_codec=zstd1 · 8 streams · 100+ host cap';
+          elOutCmd.textContent = `crushgrid pack ${ds.path} --preset ${PLAN_STATE.preset} --wire-codec zstd1 --streams 8 -o ${ds.out}`;
+          elOutNote.textContent = '32-node cloud or LAN fleet: default worker mode requires AES-256-GCM and rejects unauthenticated sessions; pull-based work stealing handles offline failover.';
+        }
+      };
+
+      const plannerBtns = [...document.querySelectorAll('[data-ui="planner"] .seg-btn')];
+      plannerBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const group = btn.dataset.group;
+          PLAN_STATE[group] = btn.dataset.val;
+          plannerBtns.filter((b) => b.dataset.group === group).forEach((b) => {
+            b.setAttribute('aria-pressed', String(b === btn));
+          });
+          updatePlanner();
+        });
+      });
+
+      document.querySelectorAll('[data-pick-preset]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const preset = btn.dataset.pickPreset;
+          PLAN_STATE.preset = preset;
+          plannerBtns.filter((b) => b.dataset.group === 'preset').forEach((b) => {
+            b.setAttribute('aria-pressed', String(b.dataset.val === preset));
+          });
+          updatePlanner();
+          const plannerEl = document.getElementById('planner');
+          if (plannerEl) plannerEl.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+        });
+      });
+
+      const copyBtn = document.getElementById('copy-cmd-btn');
+      if (copyBtn) {
+        let timer = null;
+        copyBtn.addEventListener('click', async () => {
+          const text = elOutCmd.textContent || '';
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              await navigator.clipboard.writeText(text);
+            }
+            copyBtn.textContent = 'Copied';
+          } catch {
+            copyBtn.textContent = 'Command ready';
+          }
+          clearTimeout(timer);
+          timer = setTimeout(() => { copyBtn.textContent = 'Copy command'; }, 1800);
+        });
+      }
+
+      updatePlanner();
+
+      // 5. Interactive Benchmark Metric Switcher (Instrument #3)
+      const benchTitle = document.getElementById('bench-chart-title');
+      const benchRows = [...document.querySelectorAll('#bench-rows .bench-row')];
+      const metricBtns = [...document.querySelectorAll('[data-ui="benchmarks"] .toggle-btn')];
+      metricBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const mode = btn.dataset.metric;
+          metricBtns.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+          benchTitle.textContent = mode === 'speed'
+            ? 'Single-host throughput (14.71 MiB mixed)'
+            : 'Single-host compression ratio (14.71 MiB mixed)';
+          const max = mode === 'speed' ? 487.9 : 7.73;
+          benchRows.forEach((row) => {
+            const val = parseFloat(row.dataset[mode]);
+            const pct = Math.max(3, (val / max) * 100);
+            row.querySelector('.bench-row__fill').style.width = pct.toFixed(1) + '%';
+            row.querySelector('.bench-row__val').textContent = mode === 'speed'
+              ? `${val.toFixed(1)} MiB/s`
+              : `${val.toFixed(2)}×`;
+          });
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

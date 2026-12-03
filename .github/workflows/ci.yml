@@ -1,0 +1,134 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - '**'
+    tags:
+      - 'v*'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain with clippy and rustfmt
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Install libclang for libbzip3-sys bindgen
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libclang-dev
+
+      - name: Check Rust formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy lint all targets
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Run unit and integration tests (debug)
+        run: cargo test --locked
+
+      - name: Run unit and integration tests (release)
+        run: cargo test --locked --release
+
+      - name: Validate Linux tuning script
+        run: |
+          bash -n scripts/tune-linux.sh
+          shellcheck scripts/tune-linux.sh
+
+  debian-13-check:
+    runs-on: ubuntu-latest
+    container: debian:13-slim
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Debian 13 build toolchain, libclang, and Rust stable
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential pkg-config libclang-dev curl ca-certificates
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal --default-toolchain stable --component clippy
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Clippy lint and run test suite on Debian 13 (glibc 2.41)
+        run: |
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+
+  macos-check:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain with clippy
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Ensure libclang is available for libbzip3-sys bindgen
+        run: |
+          if [ -f "$(xcode-select -p)/usr/lib/libclang.dylib" ]; then
+            echo "LIBCLANG_PATH=$(xcode-select -p)/usr/lib" >> "$GITHUB_ENV"
+          else
+            brew install llvm
+            echo "LIBCLANG_PATH=$(brew --prefix llvm)/lib" >> "$GITHUB_ENV"
+          fi
+
+      - name: Check and Clippy lint all macOS targets
+        run: |
+          cargo check --locked --all-targets
+          cargo clippy --locked --all-targets -- -D warnings
+
+  windows-check:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain with clippy
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Ensure libclang is available for libbzip3-sys bindgen
+        shell: bash
+        run: |
+          if [ ! -f "C:/Program Files/LLVM/bin/libclang.dll" ]; then
+            choco install -y llvm
+          fi
+          echo "LIBCLANG_PATH=C:\\Program Files\\LLVM\\bin" >> "$GITHUB_ENV"
+
+      - name: Check Windows targets compile cleanly
+        run: cargo check --locked --all-targets
+
+      - name: Clippy lint all Windows targets
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Validate Windows tuning script parser syntax and PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          $resolved = (Resolve-Path "scripts/tune-windows.ps1").Path
+          [void][System.Management.Automation.Language.Parser]::ParseFile($resolved, [ref]$tokens, [ref]$errors)
+          if ($errors -and $errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.ToString() }
+            exit 1
+          }
+          if (-not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
+            Install-Module -Name PSScriptAnalyzer -Force -Scope CurrentUser -Repository PSGallery
+          }
+          $findings = Invoke-ScriptAnalyzer -Path $resolved -Severity Error
+          if ($findings) {
+            $findings | Format-Table -AutoSize
+            exit 1
+          }

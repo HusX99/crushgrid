@@ -2,6 +2,23 @@
 
 All notable changes to `crushgrid` (formerly `squiz-archive`) follow Semantic Versioning (`MAJOR.MINOR.PATCH`).
 
+## [1.2.0] - 2026-12-03
+
+### Security
+- Enforced mandatory non-zero `XXH3-64` frame integrity verification on all non-empty `AuthOnly` wire frames (mapping `0` digests onto `1` and rejecting `xxh3 == 0` or mismatched digests unconditionally).
+- Hardened `scripts/tune-linux.sh` to reject symlinks and non-regular paths for `/etc/modules-load.d` and NetworkManager drop-ins and publish all persisted drop-in files atomically via same-directory `mktemp`, `0644` permissions, and `mv -f`.
+- Hardened `scripts/tune-windows.ps1` against adapter-name wildcard expansion (`-ieq` filtering), missing Wi-Fi registry properties during `-Revert -Wifi`, empty `MIMOPowerSaveMode` valid-value sets, leftover `jumboReverted` state after full rollback, and unrequested subsystem baselines remaining on `-Revert`.
+
+### Fixed
+- Failed fast in `MultiFileStreamReader::read_slab` when a planned input file shrinks during directory `pack` instead of silently NUL-padding and desynchronizing stream offsets.
+- Scaled coordinator TX request and post-header RX response body deadlines proportionally to frame byte length (`frame_io_timeout_for_len`) so `32 MiB`–`136 MiB` slabs complete reliably over slower Wi-Fi/WAN links.
+- Updated `BandwidthPacer::pace` to sleep in cancellable `<= 25 ms` slices until the full bandwidth target elapses and run before stamping `dispatched_at` telemetry.
+- Routed natural-language `extract` / `restore` / `unzip` / `open archive` commands to `decompress` when an existing `.sqz` / `.hsq` input file has a single-file header (`SQZA` with `hdr[7] == 0` or `HSQZ`).
+- Prevented `u32` MiB wraparound when clamping memory limits above `4 PiB` (`usize` -> `u32`).
+
+### Changed
+- Hardened CI and release workflows with `--locked` builds, `macos-latest` and Windows clippy/PowerShell parser checks, scoped release `contents: write` permissions, clean `crushgrid-windows-x86_64.zip` naming, `SHA256SUMS.txt` generation, and bundled `LICENSES/APACHE-2.0.txt` notices (`HusX99/crushgrid`).
+
 ## [1.1.0] - 2026-11-24
 
 ### Changed
@@ -17,7 +34,7 @@ All notable changes to `crushgrid` (formerly `squiz-archive`) follow Semantic Ve
 - `init --force` flag to prevent accidental overwrite of an existing `cluster.conf`.
 
 ### Security
-- Enforced 64 MiB hard bounds checks on PPMd7 `mem_size`, Bzip3 header block size, and worker `JobReq.orig_len` before memory allocation, plus file-bounds and 256 MiB cap checks on `.sqz` seek tables and manifests.
+- Enforced 64 MiB hard bounds checks on PPMd7 `mem_size`, Bzip3 header block size, and worker `JobReq.orig_len` before memory allocation, plus a 256 MiB cap on `.sqz` manifests and integer-overflow / file-bounds checks on seek tables.
 - Removed CWD `./cluster.conf` from implicit config auto-discovery to prevent untrusted-directory data redirection (explicit `--cluster ./cluster.conf` still supported).
 - Created `cluster.conf` atomically with `0600` mode on Unix (`OpenOptionsExt::mode`) to eliminate TOCTOU permission windows during `init`.
 

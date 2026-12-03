@@ -18,13 +18,15 @@ use codec::{CodecId, Preset};
 use container::ContainerFormat;
 use protocol::{DEFAULT_MAX_FRAME_BYTES, SecurityMode, WireCodec};
 use resource::{
-    ClusterFileConfig, NodeSpec, auto_mem_limit_bytes, discover_default_cluster_config,
-    interactive_pick, load_cluster_file, parse_size, probe_local_system, run_doctor,
-    run_init_wizard,
+    ClusterFileConfig, NodeSpec, ThreadAlloc, auto_mem_limit_bytes,
+    discover_default_cluster_config, interactive_pick, load_cluster_file, parse_size,
+    probe_local_system, resolve_effective_token, run_doctor, run_init_wizard,
+    validate_token_security,
 };
 use scheduler::{
     CompressParams, DecompressParams, PackParams, ScheduleMode, hash_file_blake3, hex_encode,
-    probe_nodes, run_compress, run_decompress, run_inspect, run_net_bench, run_pack, run_unpack,
+    probe_nodes, run_compress, run_compress_in_pinned_dir, run_decompress,
+    run_decompress_in_pinned_dir, run_inspect, run_net_bench, run_pack, run_unpack,
 };
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -52,9 +54,9 @@ struct Cli {
     command: Commands,
 }
 
-/// Shared cluster, transport, and resource-budget arguments (flattened across commands so every `-h` flag is documented).
+/// Core cluster, transport, and resource-budget arguments shared with `bench`.
 #[derive(Args, Clone)]
-struct ClusterArgs {
+struct ClusterCommonArgs {
     /// Path to an N-node cluster config file (defaults to user/system config if present)
     #[arg(long)]
     cluster: Option<PathBuf>,
@@ -63,41 +65,57 @@ struct ClusterArgs {
     #[arg(long, default_value_t = false)]
     local: bool,
 
-    /// Node allocation spec (repeatable), e.g. local:threads=8,mem=2G or host:7878:threads=max,bw=10M
+    /// Node allocation spec (repeatable; at most one `local` entry is allowed), e.g. local:threads=8,mem=2G or host:7878:threads=max,bw=10M
     #[arg(long = "node")]
     node: Vec<String>,
 
-    /// Comma-separated shorthand list of nodes, e.g. local,192.168.1.40:7878
+    /// Comma-separated shorthand list of nodes (at most one `local` entry), e.g. local,192.168.1.40:7878
     #[arg(long)]
     nodes: Option<String>,
 
-    /// Launch interactive CLI device and resource picker before starting
-    #[arg(short = 'i', long, default_value_t = false)]
-    pick: bool,
-
     /// Shared cluster auth token (recommended: set CRUSHGRID_TOKEN env var instead of CLI flag)
-    #[arg(long, env = "CRUSHGRID_TOKEN", default_value = "")]
+    #[arg(
+        long,
+        env = "CRUSHGRID_TOKEN",
+        default_value = "",
+        hide_env_values = true
+    )]
     token: String,
 
     /// Transport security mode: aead (AES-256-GCM, default) or auth-only (for WireGuard/Tailscale)
     #[arg(long)]
     security: Option<String>,
 
-    /// Scheduler policy: auto (cost-aware, default), force-all, or local-only
-    #[arg(long, default_value = "auto")]
-    schedule: String,
-
     /// Wire pre-shrink codec: auto (zstd1 on <100 MiB/s links, lz4 on >=100 MiB/s), zstd1, lz4, none
     #[arg(long)]
     wire_codec: Option<String>,
 
-    /// Coordinator hard RAM ceiling (defaults to 1/3 available RAM, clamped to 256M..4G)
+    /// Coordinator concurrency memory budget (not a hard process RAM ceiling; defaults to 1/3 available RAM, clamped to 256M..4G). Allows one oversized valid job and temporary overages when completed output outgrows its reservation; worker --max-mem remains a hard admission limit.
     #[arg(long)]
     mem_limit: Option<String>,
 
     /// Parallel TCP streams per remote worker (1..=8, default 2)
     #[arg(long)]
     streams: Option<usize>,
+
+    /// Override local coordinator threads (e.g. 50%, 8, auto, max) without disabling saved cluster discovery
+    #[arg(long)]
+    local_threads: Option<String>,
+}
+
+/// Full cluster, transport, and scheduling arguments (flattened across job subcommands).
+#[derive(Args, Clone)]
+struct ClusterArgs {
+    #[command(flatten)]
+    common: ClusterCommonArgs,
+
+    /// Launch interactive CLI device and resource picker before starting
+    #[arg(short = 'i', long, default_value_t = false)]
+    pick: bool,
+
+    /// Scheduler policy: auto (cost-aware, default), force-all, or local-only
+    #[arg(long, default_value = "auto")]
+    schedule: String,
 
     /// Disable tail speculative hedging for final remote slabs
     #[arg(long, default_value_t = false)]
@@ -147,8 +165,8 @@ enum Commands {
         bind: SocketAddr,
 
         /// Shared authentication token (recommended: set CRUSHGRID_TOKEN env var instead of CLI flag)
-        #[arg(long, env = "CRUSHGRID_TOKEN")]
-        token: String,
+        #[arg(long, env = "CRUSHGRID_TOKEN", hide_env_values = true)]
+        token: Option<String>,
 
         /// Hard ceiling on CPU threads this worker will ever allocate
         #[arg(long)]
@@ -182,7 +200,12 @@ enum Commands {
         local: bool,
 
         /// Shared cluster auth token (or env CRUSHGRID_TOKEN)
-        #[arg(long, env = "CRUSHGRID_TOKEN", default_value = "")]
+        #[arg(
+            long,
+            env = "CRUSHGRID_TOKEN",
+            default_value = "",
+            hide_env_values = true
+        )]
         token: String,
 
         /// Transport security mode: aead (default) or auth-only
@@ -212,7 +235,7 @@ enum Commands {
         #[arg(long)]
         codec: Option<String>,
 
-        /// Override codec level (zstd: 1..22, lzma2/bcj: 0..9, bzip3: 1..32 MiB, ppmd: 4..12)
+        /// Override codec level (zstd: 1..22, lzma2/bcj: 0..9, bzip3: 1..16 MiB, ppmd: 4..12; clamped per auto codec)
         #[arg(short, long)]
         level: Option<i32>,
 
@@ -273,7 +296,7 @@ enum Commands {
         #[arg(long)]
         codec: Option<String>,
 
-        /// Override codec level (zstd: 1..22, lzma2/bcj: 0..9, bzip3: 1..32 MiB, ppmd: 4..12)
+        /// Override codec level (zstd: 1..22, lzma2/bcj: 0..9, bzip3: 1..16 MiB, ppmd: 4..12; clamped per auto codec)
         #[arg(short, long)]
         level: Option<i32>,
 
@@ -340,7 +363,7 @@ enum Commands {
         block_size: String,
 
         #[command(flatten)]
-        cluster_args: ClusterArgs,
+        cluster_args: ClusterCommonArgs,
     },
 
     /// Measure raw multi-stream TCP + AEAD bidirectional wire throughput to remote workers
@@ -358,7 +381,12 @@ enum Commands {
         nodes: Option<String>,
 
         /// Shared cluster auth token (or env CRUSHGRID_TOKEN)
-        #[arg(long, env = "CRUSHGRID_TOKEN", default_value = "")]
+        #[arg(
+            long,
+            env = "CRUSHGRID_TOKEN",
+            default_value = "",
+            hide_env_values = true
+        )]
         token: String,
 
         /// Transport security mode: aead (default) or auth-only
@@ -379,44 +407,96 @@ fn resolve_preset_codec(
     preset_str: &str,
     codec_opt: Option<&str>,
     level_opt: Option<i32>,
-) -> Result<(Preset, CodecId, i32, bool)> {
+) -> Result<(Preset, CodecId, i32, Option<i32>, bool)> {
     let preset = Preset::from_str(preset_str)?;
     let (def_codec, def_level, def_auto) = preset.default_codec_and_level();
     match codec_opt {
-        None => Ok((preset, def_codec, level_opt.unwrap_or(def_level), def_auto)),
-        Some(c) if c.eq_ignore_ascii_case("auto") => {
-            Ok((preset, def_codec, level_opt.unwrap_or(def_level), true))
+        None => {
+            let eff_lvl = level_opt
+                .map(|l| {
+                    if def_auto {
+                        l
+                    } else {
+                        def_codec.clamp_level(l)
+                    }
+                })
+                .unwrap_or(def_level);
+            let exp_lvl = if def_auto {
+                level_opt
+            } else {
+                level_opt.map(|_| eff_lvl)
+            };
+            Ok((preset, def_codec, eff_lvl, exp_lvl, def_auto))
         }
+        Some(c) if c.eq_ignore_ascii_case("auto") => Ok((
+            preset,
+            def_codec,
+            level_opt.unwrap_or(def_level),
+            level_opt,
+            true,
+        )),
         Some(c) => {
             let cid = CodecId::from_name(c)?;
             let lvl = cid.clamp_level(level_opt.unwrap_or_else(|| cid.default_level()));
-            Ok((preset, cid, lvl, false))
+            Ok((preset, cid, lvl, Some(lvl), false))
         }
     }
 }
 
 fn default_pack_output(source: &Path) -> PathBuf {
-    let name = source
+    let mut name = source
         .file_name()
-        .map(|s| s.to_string_lossy().into_owned())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "archive".to_string());
+        .map(|s| s.to_os_string())
+        .unwrap_or_else(|| std::ffi::OsString::from("archive"));
+    name.push(".sqz");
     let parent = source.parent().unwrap_or_else(|| Path::new("."));
-    parent.join(format!("{}.sqz", name))
+    parent.join(name)
 }
 
-fn default_extract_output(input: &Path, is_dir: bool) -> PathBuf {
-    let stem = input
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| if is_dir { "extracted".into() } else { "output.bin".into() });
+fn resolve_implicit_decompress_output(input: &Path, output: Option<PathBuf>) -> Result<PathBuf> {
+    let implicit_out = output.is_none();
+    let out_path = match output {
+        Some(p) => p,
+        None => default_extract_output(input, false)?,
+    };
+    if implicit_out && out_path.exists() {
+        bail!(
+            "refusing to overwrite existing '{}' with implicit output path; pass {} to overwrite or specify another output path",
+            out_path.display(),
+            nl::format_output_arg_for_shell(&out_path)
+        );
+    }
+    Ok(out_path)
+}
+
+fn default_extract_output(input: &Path, is_dir: bool) -> Result<PathBuf> {
+    let stem = input.file_stem().filter(|s| !s.is_empty()).ok_or_else(|| {
+        anyhow::anyhow!(
+            "cannot derive implicit output path from '{}'; pass -o explicitly",
+            input.display()
+        )
+    })?;
+    let stem_comps: Vec<std::path::Component<'_>> = Path::new(stem).components().collect();
+    if stem == "."
+        || stem == ".."
+        || stem_comps.len() != 1
+        || !matches!(stem_comps[0], std::path::Component::Normal(_))
+    {
+        bail!(
+            "cannot derive safe implicit output name '{}' from '{}'; pass -o explicitly",
+            stem.to_string_lossy(),
+            input.display()
+        );
+    }
     let parent = input.parent().unwrap_or_else(|| Path::new("."));
-    let candidate = parent.join(&stem);
+    let candidate = parent.join(stem);
     if candidate == input {
-        parent.join(format!("{}.out", stem))
+        let mut fallback_name = stem.to_os_string();
+        fallback_name.push(if is_dir { ".unpacked" } else { ".out" });
+        Ok(parent.join(fallback_name))
     } else {
-        candidate
+        Ok(candidate)
     }
 }
 
@@ -426,7 +506,6 @@ struct ResolvedCluster {
     security: SecurityMode,
     wire_codec: WireCodec,
     mem_bytes: usize,
-    streams: usize,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -440,6 +519,7 @@ fn resolve_cluster(
     cli_wire_codec: Option<&str>,
     cli_mem_limit: Option<&str>,
     cli_streams: Option<usize>,
+    cli_local_threads: Option<&str>,
     default_streams: usize,
 ) -> Result<ResolvedCluster> {
     let explicit_nodes = !node_args.is_empty() || nodes_csv.is_some();
@@ -466,11 +546,7 @@ fn resolve_cluster(
         .or(file_cfg.streams)
         .unwrap_or(default_streams)
         .clamp(1, 8);
-    let token = if !cli_token.is_empty() {
-        cli_token.to_string()
-    } else {
-        file_cfg.token.unwrap_or_default()
-    };
+    let token = resolve_effective_token(Some(cli_token), file_cfg.token.as_deref());
     let sec_str = cli_security
         .map(|s| s.to_string())
         .or(file_cfg.security)
@@ -488,7 +564,9 @@ fn resolve_cluster(
         None => auto_mem_limit_bytes(),
     };
 
-    let specs = if force_local {
+    // At most one `local` node entry is permitted across cluster config, `--node`, `--nodes`, and `--local`,
+    // so `--local-threads` and Auto thread budgeting always apply unambiguously to a single local node.
+    let mut specs = if force_local {
         // Preserve explicit `--node local:threads=50%,mem=...` caps when `--local` is set!
         let local_overrides: Vec<NodeSpec> = collect_node_specs(node_args, nodes_csv, streams)?
             .into_iter()
@@ -505,28 +583,92 @@ fn resolve_cluster(
         collect_node_specs(&all_nodes, nodes_csv, streams)?
     };
 
+    if specs.iter().filter(|s| s.is_local).count() > 1 {
+        bail!(
+            "duplicate 'local' node entries are not allowed; specify at most one local node (use --local-threads to override local threads)"
+        );
+    }
+
+    if let Some(lt) = cli_local_threads {
+        let alloc = ThreadAlloc::parse(lt)?;
+        if let Some(local_spec) = specs.iter_mut().find(|s| s.is_local) {
+            local_spec.threads = alloc;
+        } else if !force_local {
+            let mut local_ns = NodeSpec::local_default();
+            local_ns.threads = alloc;
+            specs.insert(0, local_ns);
+        }
+    }
+
     Ok(ResolvedCluster {
         specs,
         token,
         security,
         wire_codec,
         mem_bytes,
-        streams,
     })
 }
 
+fn resolve_cluster_common(
+    ca: &ClusterCommonArgs,
+    default_streams: usize,
+) -> Result<ResolvedCluster> {
+    resolve_cluster(
+        ca.cluster.as_ref(),
+        ca.local,
+        &ca.node,
+        ca.nodes.as_deref(),
+        &ca.token,
+        ca.security.as_deref(),
+        ca.wire_codec.as_deref(),
+        ca.mem_limit.as_deref(),
+        ca.streams,
+        ca.local_threads.as_deref(),
+        default_streams,
+    )
+}
+
+fn resolve_cluster_for_schedule(
+    ca: &ClusterCommonArgs,
+    default_streams: usize,
+    sched: ScheduleMode,
+) -> Result<ResolvedCluster> {
+    let mut rc = resolve_cluster_common(ca, default_streams)?;
+    if sched == ScheduleMode::LocalOnly {
+        // Drop saved/configured remote workers before credential enforcement or probing.
+        rc.specs.retain(|s| s.is_local);
+        if rc.specs.is_empty() {
+            let mut local_ns = NodeSpec::local_default();
+            if let Some(ref lt) = ca.local_threads {
+                local_ns.threads = ThreadAlloc::parse(lt)?;
+            }
+            rc.specs.push(local_ns);
+        }
+    }
+    Ok(rc)
+}
+
 fn require_token_if_remote(rc: &ResolvedCluster) -> Result<()> {
-    if rc.specs.iter().any(|s| !s.is_local) && rc.token.is_empty() {
-        bail!("remote nodes configured: set CRUSHGRID_TOKEN, pass --token, or define token= in --cluster");
+    if rc.specs.iter().any(|s| !s.is_local) {
+        if rc.token.is_empty() {
+            bail!(
+                "remote nodes configured: set CRUSHGRID_TOKEN, pass --token, or define token= in --cluster"
+            );
+        }
+        validate_token_security(&rc.token)?;
     }
     Ok(())
 }
 
-fn collect_node_specs(node_args: &[String], nodes_csv: Option<&str>, default_streams: usize) -> Result<Vec<NodeSpec>> {
+fn collect_node_specs(
+    node_args: &[String],
+    nodes_csv: Option<&str>,
+    default_streams: usize,
+) -> Result<Vec<NodeSpec>> {
     let mut specs = Vec::new();
     for s in node_args {
         let mut ns = NodeSpec::parse(s)?;
-        if !ns.is_local && !s.contains("streams=") && !s.contains("s=") {
+        if !ns.is_local && !ns.streams_explicit {
             ns.streams = default_streams.clamp(1, 8);
         }
         specs.push(ns);
@@ -538,7 +680,7 @@ fn collect_node_specs(node_args: &[String], nodes_csv: Option<&str>, default_str
                 continue;
             }
             let mut ns = NodeSpec::parse(p)?;
-            if !ns.is_local && !p.contains("streams=") && !p.contains("s=") {
+            if !ns.is_local && !ns.streams_explicit {
                 ns.streams = default_streams.clamp(1, 8);
             }
             specs.push(ns);
@@ -551,7 +693,10 @@ fn collect_node_specs(node_args: &[String], nodes_csv: Option<&str>, default_str
 }
 
 fn print_probe_table(probed: &[resource::ProbedNode]) {
-    println!("\n=== crushgrid Cluster Probe ({} node(s)) ===", probed.len());
+    println!(
+        "\n=== crushgrid Cluster Probe ({} node(s)) ===",
+        probed.len()
+    );
     println!(
         "{:<24} {:<10} {:<14} {:<32} {:<10} {:<12} {:<14}",
         "TARGET", "STATUS", "OS/ARCH", "CPU", "THREADS", "MEM (MAX)", "LINK"
@@ -590,16 +735,31 @@ fn dispatch(cli: Cli) -> Result<()> {
     match cli.command {
         Commands::Do { request, dry_run } => {
             let resolved_args = nl::parse_natural_tokens(&request)?;
-            println!(
-                "[crushgrid] Resolved: crushgrid {}",
-                nl::format_resolved_command(&resolved_args)
-            );
+            let mut argv = vec!["crushgrid".to_string()];
+            argv.extend(resolved_args.iter().cloned());
+            let parsed = Cli::try_parse_from(argv)?;
+            if cfg!(windows) {
+                let ps7_cmd = nl::format_resolved_command_powershell(&resolved_args);
+                println!(
+                    "[crushgrid] Resolved (PowerShell 7.3+): crushgrid {}",
+                    ps7_cmd
+                );
+                let ps51_cmd = nl::format_resolved_command_powershell_ps51(&resolved_args);
+                if ps51_cmd != ps7_cmd {
+                    println!(
+                        "[crushgrid] Resolved (Windows PowerShell 5.1): crushgrid {}",
+                        ps51_cmd
+                    );
+                }
+            } else {
+                println!(
+                    "[crushgrid] Resolved (POSIX): crushgrid {}",
+                    nl::format_resolved_command(&resolved_args)
+                );
+            }
             if dry_run {
                 return Ok(());
             }
-            let mut argv = vec!["crushgrid".to_string()];
-            argv.extend(resolved_args);
-            let parsed = Cli::try_parse_from(argv)?;
             dispatch(parsed)
         }
 
@@ -610,17 +770,14 @@ fn dispatch(cli: Cli) -> Result<()> {
             force,
         } => {
             let _ = SecurityMode::from_str(&security)?;
-            let remote_list: Vec<String> = nodes
-                .as_deref()
-                .map(|csv| {
-                    csv.split(',')
-                        .map(|s| s.trim())
-                        .filter(|s| !s.is_empty())
-                        .map(|s| s.to_string())
-                        .collect()
-                })
-                .unwrap_or_default();
-            run_init_wizard(output.as_deref(), &remote_list, &security, force)
+            let remote_list: Option<Vec<String>> = nodes.as_deref().map(|csv| {
+                csv.split(',')
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.to_string())
+                    .collect()
+            });
+            run_init_wizard(output.as_deref(), remote_list.as_deref(), &security, force)
         }
 
         Commands::Doctor => run_doctor(),
@@ -632,11 +789,14 @@ fn dispatch(cli: Cli) -> Result<()> {
             max_mem,
             allow_auth_only,
         } => {
-            if token.len() < 8 {
-                bail!("security guardrail: --token must be at least 8 characters long");
-            }
+            let token = token.ok_or_else(|| {
+                anyhow::anyhow!("worker requires CRUSHGRID_TOKEN env var or --token <secret>")
+            })?;
+            validate_token_security(&token)?;
             let info = probe_local_system();
-            let eff_threads = max_threads.unwrap_or(info.total_threads).clamp(1, info.total_threads);
+            let eff_threads = max_threads
+                .unwrap_or(info.total_threads)
+                .clamp(1, info.total_threads);
             let max_mem_bytes = parse_size(&max_mem)?;
             run_worker(WorkerConfig {
                 bind_addr: bind,
@@ -666,6 +826,7 @@ fn dispatch(cli: Cli) -> Result<()> {
                 None,
                 None,
                 None,
+                None,
                 2,
             )?;
             require_token_if_remote(&rc)?;
@@ -688,27 +849,24 @@ fn dispatch(cli: Cli) -> Result<()> {
             no_raw_bypass,
             cluster_args: ca,
         } => {
-            let (preset_id, codec_id, eff_level, auto_codec) =
+            let (preset_id, codec_id, eff_level, explicit_level, auto_codec) =
                 resolve_preset_codec(&preset, codec.as_deref(), level)?;
+            let allow_overwrite = output.is_some();
             let out_path = output.unwrap_or_else(|| default_pack_output(&source));
+            if !allow_overwrite && out_path.exists() {
+                bail!(
+                    "refusing to overwrite existing '{}' with implicit output path; pass {} to overwrite",
+                    out_path.display(),
+                    nl::format_output_arg_for_shell(&out_path)
+                );
+            }
             let blk = if block_size.eq_ignore_ascii_case("auto") {
                 None
             } else {
                 Some(parse_size(&block_size)?)
             };
             let sched = ScheduleMode::from_str(&ca.schedule)?;
-            let rc = resolve_cluster(
-                ca.cluster.as_ref(),
-                ca.local,
-                &ca.node,
-                ca.nodes.as_deref(),
-                &ca.token,
-                ca.security.as_deref(),
-                ca.wire_codec.as_deref(),
-                ca.mem_limit.as_deref(),
-                ca.streams,
-                2,
-            )?;
+            let rc = resolve_cluster_for_schedule(&ca.common, 2, sched)?;
             require_token_if_remote(&rc)?;
 
             let mut probed = probe_nodes(&rc.specs, &rc.token, rc.security);
@@ -721,9 +879,11 @@ fn dispatch(cli: Cli) -> Result<()> {
             run_pack(PackParams {
                 source_dir: &source,
                 output_path: &out_path,
+                allow_overwrite,
                 excludes: &exclude,
                 codec: codec_id,
                 level: eff_level,
+                explicit_level,
                 preset: preset_id,
                 auto_codec,
                 block_size: blk,
@@ -746,20 +906,20 @@ fn dispatch(cli: Cli) -> Result<()> {
             output,
             cluster_args: ca,
         } => {
-            let out_path = output.unwrap_or_else(|| default_extract_output(&input, true));
+            let allow_overwrite = output.is_some();
+            let out_path = match output {
+                Some(p) => p,
+                None => default_extract_output(&input, true)?,
+            };
+            if !allow_overwrite && out_path.exists() {
+                bail!(
+                    "refusing to extract into existing '{}' with implicit output path; pass {} to use an existing destination",
+                    out_path.display(),
+                    nl::format_output_arg_for_shell(&out_path)
+                );
+            }
             let sched = ScheduleMode::from_str(&ca.schedule)?;
-            let rc = resolve_cluster(
-                ca.cluster.as_ref(),
-                ca.local,
-                &ca.node,
-                ca.nodes.as_deref(),
-                &ca.token,
-                ca.security.as_deref(),
-                ca.wire_codec.as_deref(),
-                ca.mem_limit.as_deref(),
-                ca.streams,
-                2,
-            )?;
+            let rc = resolve_cluster_for_schedule(&ca.common, 2, sched)?;
             require_token_if_remote(&rc)?;
             let mut probed = probe_nodes(&rc.specs, &rc.token, rc.security);
             if ca.pick {
@@ -768,6 +928,7 @@ fn dispatch(cli: Cli) -> Result<()> {
             run_unpack(DecompressParams {
                 input_path: &input,
                 output_path: &out_path,
+                allow_overwrite,
                 mem_limit_bytes: rc.mem_bytes,
                 security: rc.security,
                 schedule: sched,
@@ -793,7 +954,7 @@ fn dispatch(cli: Cli) -> Result<()> {
             no_raw_bypass,
             cluster_args: ca,
         } => {
-            let (preset_id, codec_id, eff_level, auto_codec) =
+            let (preset_id, codec_id, eff_level, explicit_level, auto_codec) =
                 resolve_preset_codec(&preset, codec.as_deref(), level)?;
             let container_fmt = match format.to_ascii_lowercase().as_str() {
                 "auto" => {
@@ -805,13 +966,16 @@ fn dispatch(cli: Cli) -> Result<()> {
                 }
                 "zst" | "zstd" => {
                     if auto_codec || codec_id != CodecId::Zstd {
-                        bail!("--format zst requires --codec zstd (use --format sqz for multi-codec/bzip3/ppmd/lzma2)");
+                        bail!(
+                            "--format zst requires --codec zstd (use --format sqz for multi-codec/bzip3/ppmd/lzma2)"
+                        );
                     }
                     ContainerFormat::ZstdSeekable
                 }
                 "sqz" | "hsq" => ContainerFormat::Sqz,
                 other => bail!("invalid --format '{}': use auto, zst, or sqz", other),
             };
+            let allow_overwrite = output.is_some();
             let out_path = output.unwrap_or_else(|| {
                 let ext = match container_fmt {
                     ContainerFormat::ZstdSeekable => "zst",
@@ -821,6 +985,13 @@ fn dispatch(cli: Cli) -> Result<()> {
                 s.push(format!(".{}", ext));
                 PathBuf::from(s)
             });
+            if !allow_overwrite && out_path.exists() {
+                bail!(
+                    "refusing to overwrite existing '{}' with implicit output path; pass {} to overwrite",
+                    out_path.display(),
+                    nl::format_output_arg_for_shell(&out_path)
+                );
+            }
 
             let blk = if block_size.eq_ignore_ascii_case("auto") {
                 None
@@ -828,18 +999,7 @@ fn dispatch(cli: Cli) -> Result<()> {
                 Some(parse_size(&block_size)?)
             };
             let sched = ScheduleMode::from_str(&ca.schedule)?;
-            let rc = resolve_cluster(
-                ca.cluster.as_ref(),
-                ca.local,
-                &ca.node,
-                ca.nodes.as_deref(),
-                &ca.token,
-                ca.security.as_deref(),
-                ca.wire_codec.as_deref(),
-                ca.mem_limit.as_deref(),
-                ca.streams,
-                2,
-            )?;
+            let rc = resolve_cluster_for_schedule(&ca.common, 2, sched)?;
             require_token_if_remote(&rc)?;
 
             let mut probed = probe_nodes(&rc.specs, &rc.token, rc.security);
@@ -852,8 +1012,10 @@ fn dispatch(cli: Cli) -> Result<()> {
             run_compress(CompressParams {
                 input_path: &input,
                 output_path: &out_path,
+                allow_overwrite,
                 codec: codec_id,
                 level: eff_level,
+                explicit_level,
                 preset: preset_id,
                 auto_codec,
                 format: container_fmt,
@@ -878,20 +1040,10 @@ fn dispatch(cli: Cli) -> Result<()> {
             no_verify,
             cluster_args: ca,
         } => {
-            let out_path = output.unwrap_or_else(|| default_extract_output(&input, false));
+            let allow_overwrite = output.is_some();
+            let out_path = resolve_implicit_decompress_output(&input, output)?;
             let sched = ScheduleMode::from_str(&ca.schedule)?;
-            let rc = resolve_cluster(
-                ca.cluster.as_ref(),
-                ca.local,
-                &ca.node,
-                ca.nodes.as_deref(),
-                &ca.token,
-                ca.security.as_deref(),
-                ca.wire_codec.as_deref(),
-                ca.mem_limit.as_deref(),
-                ca.streams,
-                2,
-            )?;
+            let rc = resolve_cluster_for_schedule(&ca.common, 2, sched)?;
             require_token_if_remote(&rc)?;
 
             let mut probed = probe_nodes(&rc.specs, &rc.token, rc.security);
@@ -902,6 +1054,7 @@ fn dispatch(cli: Cli) -> Result<()> {
             run_decompress(DecompressParams {
                 input_path: &input,
                 output_path: &out_path,
+                allow_overwrite,
                 mem_limit_bytes: rc.mem_bytes,
                 security: rc.security,
                 schedule: sched,
@@ -924,32 +1077,30 @@ fn dispatch(cli: Cli) -> Result<()> {
             block_size,
             cluster_args: ca,
         } => {
-            let (preset_id, codec_id, eff_level, auto_codec) =
+            let (preset_id, codec_id, eff_level, explicit_level, auto_codec) =
                 resolve_preset_codec(&preset, codec.as_deref(), level)?;
             let blk = if block_size.eq_ignore_ascii_case("auto") {
                 None
             } else {
                 Some(parse_size(&block_size)?)
             };
-            let rc = resolve_cluster(
-                ca.cluster.as_ref(),
-                ca.local,
-                &ca.node,
-                ca.nodes.as_deref(),
-                &ca.token,
-                ca.security.as_deref(),
-                ca.wire_codec.as_deref(),
-                ca.mem_limit.as_deref(),
-                ca.streams,
-                2,
-            )?;
+            let rc = resolve_cluster_common(&ca, 2)?;
             require_token_if_remote(&rc)?;
             let probed = probe_nodes(&rc.specs, &rc.token, rc.security);
             print_probe_table(&probed);
+            let baseline_probed = if probed.iter().any(|p| p.spec.is_local) {
+                probed.clone()
+            } else {
+                println!(
+                    "Note: no `local` node configured; probing default local node for LocalOnly baselines."
+                );
+                probe_nodes(&[NodeSpec::local_default()], &rc.token, rc.security)
+            };
 
             let dir = workdir.unwrap_or_else(|| {
                 input
                     .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
                     .map(|p| p.to_path_buf())
                     .unwrap_or_else(|| PathBuf::from("."))
             });
@@ -961,10 +1112,17 @@ fn dispatch(cli: Cli) -> Result<()> {
             } else {
                 ContainerFormat::Sqz
             };
-            let ext = if fmt == ContainerFormat::ZstdSeekable { "zst" } else { "sqz" };
-            let local_arc = dir.join(format!("bench_local.{}", ext));
-            let cluster_arc = dir.join(format!("bench_cluster.{}", ext));
-            let restored = dir.join("bench_restored.bin");
+            let ext = if fmt == ContainerFormat::ZstdSeekable {
+                "zst"
+            } else {
+                "sqz"
+            };
+            let (scratch_dir, scratch_cleanup) =
+                resource::create_pinned_bench_scratch_dir(&dir, &input)?;
+            let scratch_id = scratch_cleanup.pinned_dir_id();
+            let local_arc = scratch_dir.join(format!("local.{}", ext));
+            let cluster_arc = scratch_dir.join(format!("cluster.{}", ext));
+            let restored = scratch_dir.join("restored.bin");
 
             let label = if auto_codec {
                 format!("auto (preset={})", preset_id.name())
@@ -973,87 +1131,149 @@ fn dispatch(cli: Cli) -> Result<()> {
             };
 
             println!(">>> [1/4] Baseline LOCAL-ONLY Compress ({}) ...", label);
-            let local_c = run_compress(CompressParams {
-                input_path: &input,
-                output_path: &local_arc,
-                codec: codec_id,
-                level: eff_level,
-                preset: preset_id,
-                auto_codec,
-                format: fmt,
-                block_size: blk,
-                mem_limit_bytes: rc.mem_bytes,
-                security: rc.security,
-                schedule: ScheduleMode::LocalOnly,
-                wire_codec: rc.wire_codec,
-                hedge: false,
-                dedup: false,
-                entropy_bypass: false,
-                token: &rc.token,
-                nodes: &probed,
-                quiet: false,
-            })?;
+            let local_c = run_compress_in_pinned_dir(
+                CompressParams {
+                    input_path: &input,
+                    output_path: &local_arc,
+                    allow_overwrite: true,
+                    codec: codec_id,
+                    level: eff_level,
+                    explicit_level,
+                    preset: preset_id,
+                    auto_codec,
+                    format: fmt,
+                    block_size: blk,
+                    mem_limit_bytes: rc.mem_bytes,
+                    security: rc.security,
+                    schedule: ScheduleMode::LocalOnly,
+                    wire_codec: rc.wire_codec,
+                    hedge: false,
+                    dedup: false,
+                    entropy_bypass: false,
+                    token: &rc.token,
+                    nodes: &baseline_probed,
+                    quiet: false,
+                },
+                scratch_id,
+            )?;
 
-            println!(">>> [2/4] CLUSTER Compress ({}, sec={:?}, wire={:?}) ...", label, rc.security, rc.wire_codec);
-            let cluster_c = run_compress(CompressParams {
-                input_path: &input,
-                output_path: &cluster_arc,
-                codec: codec_id,
-                level: eff_level,
-                preset: preset_id,
-                auto_codec,
-                format: fmt,
-                block_size: blk,
-                mem_limit_bytes: rc.mem_bytes,
-                security: rc.security,
-                schedule: ScheduleMode::ForceAll,
-                wire_codec: rc.wire_codec,
-                hedge: true,
-                dedup: false,
-                entropy_bypass: false,
-                token: &rc.token,
-                nodes: &probed,
-                quiet: false,
-            })?;
+            println!(
+                ">>> [2/4] CLUSTER Compress ({}, sec={:?}, wire={:?}) ...",
+                label, rc.security, rc.wire_codec
+            );
+            let cluster_c = run_compress_in_pinned_dir(
+                CompressParams {
+                    input_path: &input,
+                    output_path: &cluster_arc,
+                    allow_overwrite: true,
+                    codec: codec_id,
+                    level: eff_level,
+                    explicit_level,
+                    preset: preset_id,
+                    auto_codec,
+                    format: fmt,
+                    block_size: blk,
+                    mem_limit_bytes: rc.mem_bytes,
+                    security: rc.security,
+                    schedule: ScheduleMode::ForceAll,
+                    wire_codec: rc.wire_codec,
+                    hedge: true,
+                    dedup: false,
+                    entropy_bypass: false,
+                    token: &rc.token,
+                    nodes: &probed,
+                    quiet: false,
+                },
+                scratch_id,
+            )?;
 
             println!(">>> [3/4] Baseline LOCAL-ONLY Decompress ...");
-            let local_d = run_decompress(DecompressParams {
-                input_path: &cluster_arc,
-                output_path: &restored,
-                mem_limit_bytes: rc.mem_bytes,
-                security: rc.security,
-                schedule: ScheduleMode::LocalOnly,
-                wire_codec: rc.wire_codec,
-                hedge: false,
-                verify: true,
-                token: &rc.token,
-                nodes: &probed,
-                quiet: false,
-            })?;
+            let local_d = run_decompress_in_pinned_dir(
+                DecompressParams {
+                    input_path: &cluster_arc,
+                    output_path: &restored,
+                    allow_overwrite: true,
+                    mem_limit_bytes: rc.mem_bytes,
+                    security: rc.security,
+                    schedule: ScheduleMode::LocalOnly,
+                    wire_codec: rc.wire_codec,
+                    hedge: false,
+                    verify: true,
+                    token: &rc.token,
+                    nodes: &baseline_probed,
+                    quiet: false,
+                },
+                scratch_id,
+            )?;
 
-            println!(">>> [4/4] CLUSTER Decompress (Auto Cost-Aware) + Byte-for-Byte BLAKE3 Verify ...");
-            let cluster_d = run_decompress(DecompressParams {
-                input_path: &cluster_arc,
-                output_path: &restored,
-                mem_limit_bytes: rc.mem_bytes,
-                security: rc.security,
-                schedule: ScheduleMode::Auto,
-                wire_codec: rc.wire_codec,
-                hedge: true,
-                verify: true,
-                token: &rc.token,
-                nodes: &probed,
-                quiet: false,
-            })?;
-
-            let restored_hash = hex_encode(&hash_file_blake3(&restored)?);
-            if restored_hash != orig_hash {
-                bail!("VERIFICATION FAILED! orig={} restored={}", orig_hash, restored_hash);
+            scratch_cleanup.verify_dir_path_matches(&scratch_dir)?;
+            let local_d_hash = hex_encode(&hash_file_blake3(&restored)?);
+            if local_d_hash != orig_hash {
+                bail!(
+                    "LOCAL DECOMPRESS VERIFICATION FAILED! orig={} restored={}",
+                    orig_hash,
+                    local_d_hash
+                );
             }
 
-            let _ = std::fs::remove_file(&local_arc);
-            let _ = std::fs::remove_file(&cluster_arc);
-            let _ = std::fs::remove_file(&restored);
+            println!(
+                ">>> [4/4] CLUSTER Decompress (Auto Cost-Aware) + Byte-for-Byte BLAKE3 Verify ..."
+            );
+            let cluster_d = run_decompress_in_pinned_dir(
+                DecompressParams {
+                    input_path: &cluster_arc,
+                    output_path: &restored,
+                    allow_overwrite: true,
+                    mem_limit_bytes: rc.mem_bytes,
+                    security: rc.security,
+                    schedule: ScheduleMode::Auto,
+                    wire_codec: rc.wire_codec,
+                    hedge: true,
+                    verify: true,
+                    token: &rc.token,
+                    nodes: &probed,
+                    quiet: false,
+                },
+                scratch_id,
+            )?;
+
+            scratch_cleanup.verify_dir_path_matches(&scratch_dir)?;
+            let restored_hash = hex_encode(&hash_file_blake3(&restored)?);
+            if restored_hash != orig_hash {
+                bail!(
+                    "VERIFICATION FAILED! orig={} restored={}",
+                    orig_hash,
+                    restored_hash
+                );
+            }
+            run_decompress_in_pinned_dir(
+                DecompressParams {
+                    input_path: &local_arc,
+                    output_path: &restored,
+                    allow_overwrite: true,
+                    mem_limit_bytes: rc.mem_bytes,
+                    security: rc.security,
+                    schedule: ScheduleMode::LocalOnly,
+                    wire_codec: rc.wire_codec,
+                    hedge: false,
+                    verify: true,
+                    token: &rc.token,
+                    nodes: &baseline_probed,
+                    quiet: true,
+                },
+                scratch_id,
+            )
+            .context("verifying local baseline archive")?;
+            scratch_cleanup.verify_dir_path_matches(&scratch_dir)?;
+            let local_arc_hash = hex_encode(&hash_file_blake3(&restored)?);
+            if local_arc_hash != orig_hash {
+                bail!(
+                    "LOCAL ARCHIVE VERIFICATION FAILED! orig={} restored={}",
+                    orig_hash,
+                    local_arc_hash
+                );
+            }
+            drop(scratch_cleanup);
 
             println!("\n================= HEAD-TO-HEAD BENCHMARK =================");
             println!(
@@ -1093,7 +1313,7 @@ fn dispatch(cli: Cli) -> Result<()> {
             streams,
             mib,
         } => {
-            let rc = resolve_cluster(
+            let mut rc = resolve_cluster(
                 cluster.as_ref(),
                 false,
                 &node,
@@ -1103,13 +1323,24 @@ fn dispatch(cli: Cli) -> Result<()> {
                 None,
                 None,
                 streams,
+                None,
                 4,
             )?;
             require_token_if_remote(&rc)?;
             if rc.specs.iter().all(|s| s.is_local) {
-                bail!("net-bench requires at least one remote node via --nodes, --node, or --cluster");
+                bail!(
+                    "net-bench requires at least one remote node via --nodes, --node, or --cluster"
+                );
             }
-            run_net_bench(&rc.specs, &rc.token, rc.security, mib, rc.streams)
+            if let Some(cli_streams) = streams {
+                let clamped = cli_streams.clamp(1, 8);
+                for spec in &mut rc.specs {
+                    if !spec.is_local {
+                        spec.streams = clamped;
+                    }
+                }
+            }
+            run_net_bench(&rc.specs, &rc.token, rc.security, mib)
         }
     }
 }

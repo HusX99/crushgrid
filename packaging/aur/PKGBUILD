@@ -1,0 +1,28 @@
+# Maintainer: HusX99 <HusX99@users.noreply.github.com>
+# Sync checksums from GitHub Releases SHA256SUMS.txt (or run `updpkgsums`) before pushing to AUR.
+pkgname=crushgrid-bin
+pkgver=1.2.0
+pkgrel=1
+pkgdesc="Distributed multi-node compression and archival CLI (Zstd, Bzip3, PPMd, LZMA2+BCJ, LZ4) with BLAKE3 dedup and AES-256-GCM"
+arch=('x86_64' 'aarch64')
+url="https://github.com/HusX99/crushgrid"
+license=('MIT' 'LGPL-3.0-only')
+provides=('crushgrid')
+conflicts=('crushgrid')
+depends=()
+options=('!strip' '!debug')
+source_x86_64=("${pkgname}-${pkgver}-x86_64.tar.gz::${url}/releases/download/v${pkgver}/crushgrid-linux-x86_64-musl.tar.gz")
+source_aarch64=("${pkgname}-${pkgver}-aarch64.tar.gz::${url}/releases/download/v${pkgver}/crushgrid-linux-arm64-musl.tar.gz")
+# Populated from https://github.com/HusX99/crushgrid/releases/download/v${pkgver}/SHA256SUMS.txt
+sha256sums_x86_64=('1d1c226e2a9efeaf2821116d585291ff454cc2ccfef77ef1d3190d9f462d8dcd')
+sha256sums_aarch64=('b370070fd01873bee13f8fa349f18b53c426c6c501a6e5c3f467d61f913d949f')
+
+package() {
+  install -Dm755 "${srcdir}/crushgrid" "${pkgdir}/usr/bin/crushgrid"
+
+  # MIT + LGPL-3.0-only (bundled libbzip3) and third-party license notices
+  install -Dm644 "${srcdir}/LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+  install -Dm644 "${srcdir}/THIRD_PARTY_NOTICES.md" "${pkgdir}/usr/share/licenses/${pkgname}/THIRD_PARTY_NOTICES.md"
+  install -dm755 "${pkgdir}/usr/share/licenses/${pkgname}/LICENSES"
+  install -Dm644 "${srcdir}/LICENSES/"*.txt "${pkgdir}/usr/share/licenses/${pkgname}/LICENSES/"
+}

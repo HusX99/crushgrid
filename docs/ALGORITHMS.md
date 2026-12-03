@@ -7,11 +7,11 @@
 | Codec (`--codec`) | Family | Level Range (Default) | Strengths |
 |---|---|---|---|
 | `zstd` | LZ77 + FSE/Huffman + LDM (`libzstd` C/ASM) | `1..=22` (`9`) | Best general speed-to-ratio curve; `.zst` output is compatible with upstream `zstd -d` |
-| `bzip3` | BWT + LZP + Context-Modeled Range Coder (`libbzip3` C) | `1..=32` MiB (`8`) | Highest ratio on source code, CSV, logs, JSON, and structured text while running 4-7x faster than `zstd L19` / `lzma2 L6` |
-| `ppmd` | PPMd7 Statistical Context Model (`ppmd-rust`) | `4..=12` order (`8`) | High ratio on dense text and markup at ~28 MiB/s per core |
+| `bzip3` | BWT + LZP + Context-Modeled Range Coder (`libbzip3` C) | `1..=16` MiB (`8`) | Strong ratio on C headers/dense source code (`8.81x` vs LZMA2 `8.39x`) and 4-7x faster than `zstd L19` / `lzma2 L6` on CSV/text (`15.5 MiB/s`, `4.70x` CSV vs LZMA2 L6's `4.89x`) |
+| `ppmd` | PPMd7 Statistical Context Model (`ppmd-rust`) | `4..=12` order (`8`) | Fast statistical modeling on text (`28.6 MiB/s` on C headers, `9.8 MiB/s` on CSV, single-core) |
 | `lzma2` | LZ77 + Range Coder (`liblzma` C) | `0..=9` (`6`) | Strong general binary and mixed-data compression |
-| `lzma2-bcj` | x86 BCJ Branch/Call/Jump filter + LZMA2 (`liblzma` C) | `0..=9` (`6`) | Best ratio on x86/x86-64 executables, DLLs, and shared libraries (+6% to +12% smaller than plain LZMA2/Zstd) |
-| `lz4` | Ultra-fast LZ77 (`lz4_flex`) | `1..=12` (`1`) | Multi-GB/s throughput for fast local disks and 10GbE+ links |
+| `lzma2-bcj` | x86 BCJ Branch/Call/Jump filter + LZMA2 (`liblzma` C) | `0..=9` (`6`) | Beats plain LZMA2 L6 on the 8 MiB ELF benchmark (`2.56 MiB` vs `2.71 MiB`), matching LZMA2 L6 on CSV (`1.64 MiB`) and C headers (`0.48 MiB`) |
+| `lz4` | Ultra-fast LZ77 (`lz4_flex`) | fixed (`1`; `--level` ignored) | Multi-GB/s throughput for fast local disks and 10GbE+ links |
 
 ### Why Some Algorithms Were Excluded
 
@@ -20,16 +20,17 @@
 
 ## Per-Slab Multi-Codec Routing (`--preset small` / `--preset max` / `--codec auto`)
 
-In `.sqz` v3 archives, every slab records its own 1-byte codec ID in the seek table (zero extra header overhead). Before dispatching a slab, the coordinator runs three fast (<0.05 ms) passes:
+In `.sqz` v3 archives, every slab records its own 1-byte codec ID in the seek table (zero extra header overhead). Before dispatching a slab, the coordinator runs content classification along with up to two optional pre-dispatch passes that are enabled by default (full-slab `BLAKE3` deduplication unless `--no-dedup` is passed, and bounded-sample entropy probing unless `--no-raw-bypass` is passed):
 
-1. **Exact `BLAKE3` slab deduplication:** If an identical slab was already processed, a 0-byte reference entry is recorded with zero CPU and zero network traffic.
-2. **Incompressible entropy bypass:** Four 16 KiB slices spread across the slab are probed with LZ4. If total reduction is under 1.5% (already-compressed archives, video, JPEG/PNG, encrypted blobs), the slab is stored verbatim (`raw`) with zero compression CPU and zero wire transfer.
+1. **Exact `BLAKE3` slab deduplication (enabled by default; disable with `--no-dedup`):** When enabled, each slab is hashed with `BLAKE3` to detect duplicates; if an identical slab was already processed, recompression and wire transfer are skipped, no additional payload bytes are written to the data section, and a 36-byte seek-table entry is still recorded with `comp_offset` and `comp_len` referencing the original stored payload.
+2. **Incompressible entropy bypass (enabled by default; disable with `--no-raw-bypass`):** When enabled, slabs of at least 64 KiB have four 16 KiB slices spread across the slab probed with LZ4 (slabs smaller than 64 KiB, including short archive tails, are not probed and cannot use the raw bypass). If total reduction is under 1.5% (already-compressed archives, video, JPEG/PNG, encrypted blobs), the slab is stored verbatim (`raw`), skipping full-slab compression after the LZ4 probe with zero wire transfer.
 3. **Content classification (`classify_slab_content`):**
-   - **Text / Source / CSV / Logs** (>= 88% printable ASCII/UTF-8) -> `bzip3`
-   - **x86/x86-64 Executables** (ELF/PE headers or dense x86 relative CALL/JMP opcodes) -> `lzma2-bcj`
-   - **General binary / mixed data** -> `lzma2` (L6 in `small`, L9 in `max`) or `zstd` (when `--preset balanced --codec auto` is specified)
+   - **Text / Source / CSV / Logs** (>= 88% printable ASCII/UTF-8) -> `bzip3` (`small`: `8 MiB`, `max`: `16 MiB`, `balanced --codec auto`: `8 MiB`)
+   - **x86/x86-64 Executables** (ELF/PE headers or dense x86 relative CALL/JMP opcodes) -> `lzma2-bcj` in `small` (`L6`) and `max` (`L9`), or `zstd` (`L9`) when `--preset balanced --codec auto` is specified
+   - **General binary / mixed data** -> `lzma2` in `small` (`L6`) and `max` (`L9`), or `zstd` (`L9`) when `--preset balanced --codec auto` is specified
+   - Note: Explicit `--level N` overrides the per-slab codec level in `--codec auto` mode (clamped to each selected codec's supported range; `lz4` ignores levels).
 
-During `pack`, directory files are first sorted by `(FileClass, extension, size, path)` so text files, executables, and already-compressed media land in separate solid slabs before classification.
+During `pack`, directory files are first sorted by `(FileClass, extension, size, path)` to improve locality before classification. Sorting groups similar files together in the solid stream, but it does not align file classes to slab boundaries—a single slab can still contain files from more than one class when one file ends partway through a slab.
 
 ## Empirical Benchmark Reference (Single Core, 8 MiB Slabs)
 

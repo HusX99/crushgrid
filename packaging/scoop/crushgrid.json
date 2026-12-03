@@ -1,0 +1,29 @@
+{
+  "version": "1.2.0",
+  "description": "Distributed multi-node compression and archival CLI (Zstd, Bzip3, PPMd, LZMA2+BCJ, LZ4) with BLAKE3 dedup and AES-256-GCM",
+  "homepage": "https://github.com/HusX99/crushgrid",
+  "license": {
+    "identifier": "MIT AND LGPL-3.0-only",
+    "url": "https://github.com/HusX99/crushgrid/blob/main/THIRD_PARTY_NOTICES.md"
+  },
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/HusX99/crushgrid/releases/download/v1.2.0/crushgrid-windows-x86_64.zip",
+      "hash": "19fadb55cbac725ade37feae3a002f1e3c8676059987892d6e1425b54b535ec3"
+    }
+  },
+  "bin": "crushgrid.exe",
+  "checkver": {
+    "github": "https://github.com/HusX99/crushgrid"
+  },
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/HusX99/crushgrid/releases/download/v$version/crushgrid-windows-x86_64.zip"
+      }
+    },
+    "hash": {
+      "url": "$baseurl/SHA256SUMS.txt"
+    }
+  }
+}

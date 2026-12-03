@@ -26,9 +26,9 @@ streams = 2
 # Local coordinator (threads=auto reserves 1-2 threads for I/O when remote nodes are active)
 node = local:threads=auto,mem=4G
 
-# LAN nodes
-node = 192.168.1.40:7878:threads=max,mem=8G,streams=2
-node = 192.168.1.41:7878:threads=75%,mem=4G,streams=2
+# LAN nodes (uncomment and replace with your worker hosts and ports)
+# node = 192.168.1.40:7878:threads=max,mem=8G,streams=2
+# node = 192.168.1.41:7878:threads=75%,mem=4G,streams=2
 
 # Tailscale / WireGuard peers
 # node = 100.64.0.10:7878:threads=max,mem=16G,streams=3

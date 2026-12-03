@@ -1,0 +1,55 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "timezone": "UTC",
+  "schedule": [
+    "before 07:00 on monday"
+  ],
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "labels": [
+      "security",
+      "dependencies"
+    ],
+    "schedule": [
+      "at any time"
+    ]
+  },
+  "labels": [
+    "dependencies"
+  ],
+  "prConcurrentLimit": 5,
+  "prHourlyLimit": 2,
+  "packageRules": [
+    {
+      "description": "Group Rust Cargo dependency updates on weekly Monday schedule",
+      "matchManagers": [
+        "cargo"
+      ],
+      "groupName": "Rust Cargo dependencies",
+      "groupSlug": "rust-cargo"
+    },
+    {
+      "description": "Group GitHub Actions updates on weekly Monday schedule",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "groupName": "GitHub Actions",
+      "groupSlug": "github-actions"
+    },
+    {
+      "description": "Group Linux distro & distroless base Docker images (Dockerfile, GitHub Actions, CircleCI)",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "/^(docker\\.io\\/)?(library\\/)?(debian|alpine|fedora|rockylinux|ubuntu)$/",
+        "/^gcr\\.io\\/distroless\\//"
+      ],
+      "groupName": "Linux & Distroless Docker images",
+      "groupSlug": "docker-base-images"
+    }
+  ]
+}
