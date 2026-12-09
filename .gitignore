@@ -5,3 +5,6 @@
 *.zst
 .DS_Store
 Thumbs.db
+
+# Local agent instructions (never commit)
+AGENT.md
