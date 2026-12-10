@@ -2,6 +2,12 @@
 
 All notable changes to `crushgrid` (formerly `squiz-archive`) follow Semantic Versioning (`MAJOR.MINOR.PATCH`).
 
+## [1.2.1] - 2026-12-10
+
+### Changed
+- Updated `LICENSE` copyright holder and packaging maintainer metadata (`packaging/nfpm.yaml`, `packaging/aur/PKGBUILD`) to `HusX <95679389+HusX99@users.noreply.github.com>`.
+- Extended `.gitignore` to exclude local agent instructions and offline memory artifacts (`AGENTS.md`, `MEMORY.md`, `.memory/`, `.planning/`, `.visual-qa/`).
+
 ## [1.2.0] - 2026-12-03
 
 ### Security

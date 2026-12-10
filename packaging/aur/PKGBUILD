@@ -1,4 +1,4 @@
-# Maintainer: HusX99 <HusX99@users.noreply.github.com>
+# Maintainer: HusX <95679389+HusX99@users.noreply.github.com>
 # Sync checksums from GitHub Releases SHA256SUMS.txt (or run `updpkgsums`) before pushing to AUR.
 pkgname=crushgrid-bin
 pkgver=1.2.0
