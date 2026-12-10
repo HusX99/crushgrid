@@ -6320,24 +6320,27 @@ fn test_pass17_audit_regressions() {
         let bad_in_cache = tree
             .join("cache")
             .join(std::ffi::OsStr::from_bytes(b"bad_\xff_name.bin"));
-        fs::write(&bad_in_cache, b"skip-me").unwrap();
-        let packed = crate::archiver::build_pack_plan(&tree, &[], &["cache".to_string()])
-            .expect("excluded subtree with non-UTF-8 descendant must be skipped cleanly");
-        let file_count = packed.files.iter().filter(|e| !e.is_dir).count();
-        assert_eq!(file_count, 1);
+        if fs::write(&bad_in_cache, b"skip-me").is_ok() {
+            let packed = crate::archiver::build_pack_plan(&tree, &[], &["cache".to_string()])
+                .expect("excluded subtree with non-UTF-8 descendant must be skipped cleanly");
+            let file_count = packed.files.iter().filter(|e| !e.is_dir).count();
+            assert_eq!(file_count, 1);
 
-        let bad_in_keep = tree
-            .join("keep")
-            .join(std::ffi::OsStr::from_bytes(b"bad_\xfe_keep.bin"));
-        fs::write(&bad_in_keep, b"must-fail").unwrap();
-        let err = crate::archiver::build_pack_plan(&tree, &[], &["cache".to_string()])
-            .err()
-            .expect("non-excluded non-UTF-8 file must still be rejected");
-        assert!(
-            format!("{:#}", err).contains("UTF-8") || format!("{:#}", err).contains("utf-8"),
-            "expected non-UTF-8 rejection error, got: {:#}",
-            err
-        );
+            let bad_in_keep = tree
+                .join("keep")
+                .join(std::ffi::OsStr::from_bytes(b"bad_\xfe_keep.bin"));
+            if fs::write(&bad_in_keep, b"must-fail").is_ok() {
+                let err = crate::archiver::build_pack_plan(&tree, &[], &["cache".to_string()])
+                    .err()
+                    .expect("non-excluded non-UTF-8 file must still be rejected");
+                assert!(
+                    format!("{:#}", err).contains("UTF-8")
+                        || format!("{:#}", err).contains("utf-8"),
+                    "expected non-UTF-8 rejection error, got: {:#}",
+                    err
+                );
+            }
+        }
     }
 
     // (#12) ByteBudget::acquire_until rechecks should_abort outside the lock after waking
@@ -7961,21 +7964,24 @@ fn test_pass20_audit_regressions() {
             fs::create_dir_all(&src_sym).unwrap();
             fs::write(src_sym.join("good.txt"), b"ok").unwrap();
             let bad_sym_name = OsStr::from_bytes(b"link_\xff_bad");
-            std::os::unix::fs::symlink(src_sym.join("good.txt"), src_sym.join(bad_sym_name))
-                .unwrap();
-            let plan_ok = crate::archiver::build_pack_plan(&src_sym, &[], &[])
-                .expect("Pass-20 #6: non-UTF-8 symlink MUST be skipped cleanly during pack");
-            assert_eq!(plan_ok.files.len(), 1);
-            assert_eq!(plan_ok.files[0].rel_path, "good.txt");
+            if std::os::unix::fs::symlink(src_sym.join("good.txt"), src_sym.join(bad_sym_name))
+                .is_ok()
+            {
+                let plan_ok = crate::archiver::build_pack_plan(&src_sym, &[], &[])
+                    .expect("Pass-20 #6: non-UTF-8 symlink MUST be skipped cleanly during pack");
+                assert_eq!(plan_ok.files.len(), 1);
+                assert_eq!(plan_ok.files[0].rel_path, "good.txt");
+            }
 
             let src_reg = dir.join("pack_nonutf8_reg");
             fs::create_dir_all(&src_reg).unwrap();
             let bad_reg_name = OsStr::from_bytes(b"file_\xff_bad.txt");
-            fs::write(src_reg.join(bad_reg_name), b"nope").unwrap();
-            assert!(
-                crate::archiver::build_pack_plan(&src_reg, &[], &[]).is_err(),
-                "Pass-20 #6: non-UTF-8 regular file selected for storage MUST still be rejected"
-            );
+            if fs::write(src_reg.join(bad_reg_name), b"nope").is_ok() {
+                assert!(
+                    crate::archiver::build_pack_plan(&src_reg, &[], &[]).is_err(),
+                    "Pass-20 #6: non-UTF-8 regular file selected for storage MUST still be rejected"
+                );
+            }
         }
     }
 }
@@ -8586,33 +8592,36 @@ fn test_pass23_audit_regressions() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let payload = b"crushgrid-pass23-0300-parent";
-        let entries = vec![crate::container::PackedFileEntry {
-            rel_path: "hello.txt".into(),
-            stream_offset: 0,
-            size: payload.len() as u64,
-            is_dir: false,
-            mtime_secs: 0,
-        }];
-        let parent_0300 = dir.join("p23_parent_0300");
-        fs::create_dir_all(&parent_0300).unwrap();
-        fs::set_permissions(&parent_0300, fs::Permissions::from_mode(0o300)).unwrap();
-        let new_root = parent_0300.join("restored_root");
-        let unpack_res = (|| -> anyhow::Result<()> {
-            let mut u = crate::archiver::MultiFileUnpacker::prepare(
-                &new_root,
-                &entries,
-                payload.len() as u64,
-                false,
-            )?;
-            u.write_slab(0, payload)?;
-            u.commit()?;
-            Ok(())
-        })();
-        fs::set_permissions(&parent_0300, fs::Permissions::from_mode(0o700)).unwrap();
-        unpack_res
-            .expect("Pass-23 #3: creating new extraction root under 0300 parent must succeed");
-        assert_eq!(fs::read(new_root.join("hello.txt")).unwrap(), payload);
+        #[cfg(target_os = "linux")]
+        {
+            let payload = b"crushgrid-pass23-0300-parent";
+            let entries = vec![crate::container::PackedFileEntry {
+                rel_path: "hello.txt".into(),
+                stream_offset: 0,
+                size: payload.len() as u64,
+                is_dir: false,
+                mtime_secs: 0,
+            }];
+            let parent_0300 = dir.join("p23_parent_0300");
+            fs::create_dir_all(&parent_0300).unwrap();
+            fs::set_permissions(&parent_0300, fs::Permissions::from_mode(0o300)).unwrap();
+            let new_root = parent_0300.join("restored_root");
+            let unpack_res = (|| -> anyhow::Result<()> {
+                let mut u = crate::archiver::MultiFileUnpacker::prepare(
+                    &new_root,
+                    &entries,
+                    payload.len() as u64,
+                    false,
+                )?;
+                u.write_slab(0, payload)?;
+                u.commit()?;
+                Ok(())
+            })();
+            fs::set_permissions(&parent_0300, fs::Permissions::from_mode(0o700)).unwrap();
+            unpack_res
+                .expect("Pass-23 #3: creating new extraction root under 0300 parent must succeed");
+            assert_eq!(fs::read(new_root.join("hello.txt")).unwrap(), payload);
+        }
 
         // #1: Overwrite rollback of mode-0200 file A when file B fails to publish, then retry commit succeeds
         let rb_dir = dir.join("p23_rollback_0200");
@@ -9279,7 +9288,7 @@ fn test_pass24_audit_regressions() {
             "Pass-24 #18: warn against immediate reapply without reboot/reset"
         );
 
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         {
             // Functionally verify #25 (empty journal never deletes baselines) and #28 (literal \n in USB serial)
             // by sourcing and calling `scripts/tune-linux.sh`'s live reconciliation and identity helpers!
@@ -9608,7 +9617,7 @@ fn test_pass25_major_regressions() {
     }
 
     // (#19) Linux tune-linux.sh is_script_owned_nm_dropin removes ONLY script-owned NM drop-ins and preserves custom admin files
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     {
         let script_src = fs::read_to_string("scripts/tune-linux.sh").unwrap();
         let fn_start = script_src
@@ -9846,7 +9855,7 @@ fn test_pass25_major_regressions() {
             "Pass-25 #14: nl80211 helper must distinguish confirmed kernel rejection (2) from missing ACK (3)"
         );
 
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         {
             // #20: check_unresolved_inprogress_revert must keep marker when STATE_FILE is unreadable (grep exit 2)
             use std::os::unix::fs::PermissionsExt;
@@ -10360,7 +10369,7 @@ fn test_v120_hardening_regressions() {
             "stale MODULES_CONF removal must also clean up dangling symlinks (-L)"
         );
 
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         {
             use std::os::unix::fs::PermissionsExt;
             let drop_dir = dir.join("atomic_dropins");
@@ -10460,22 +10469,26 @@ fn test_v120_hardening_regressions() {
         }
         let rel_yml = fs::read_to_string(".github/workflows/release.yml").unwrap();
         assert!(
-            rel_yml.contains("artifact: crushgrid-windows-x86_64\n")
+            rel_yml
+                .lines()
+                .any(|l| l.trim() == "artifact: crushgrid-windows-x86_64")
                 && !rel_yml.contains("crushgrid-windows-x86_64.exe")
+                && rel_yml.contains("debian:13-slim")
                 && rel_yml.contains("SHA256SUMS.txt")
                 && rel_yml.contains("cargo build --locked")
                 && rel_yml.contains("cargo vendor --locked"),
-            "release.yml must fix Windows artifact name, --locked flags, and SHA256SUMS.txt"
+            "release.yml must fix Windows artifact name, Debian 13 smoke, --locked flags, and SHA256SUMS.txt"
         );
         let ci_yml = fs::read_to_string(".github/workflows/ci.yml").unwrap();
+        let cci_yml = fs::read_to_string(".circleci/config.yml").unwrap();
         assert!(
             ci_yml.contains("macos-15")
                 && ci_yml.contains("windows-2025")
-                && ci_yml.contains("debian:13-slim")
+                && cci_yml.contains("debian:13-slim")
                 && ci_yml.contains("ParseFile")
                 && ci_yml.contains("PSScriptAnalyzer")
                 && ci_yml.contains("cargo clippy --locked --all-targets -- -D warnings"),
-            "ci.yml must include macos-15, windows-2025, debian:13-slim, PowerShell parser/PSScriptAnalyzer checks, and --locked clippy"
+            "CI must include macos-15, windows-2025, debian:13-slim (CircleCI), PowerShell parser/PSScriptAnalyzer checks, and --locked clippy"
         );
 
         // 8. CodeRabbit pass polish regressions:
@@ -10671,7 +10684,7 @@ fn test_v120_hardening_regressions() {
         }
 
         //    (d) Linux is_script_owned_iface_nm_dropin + publish-before-delete order, Windows polish, and CLUSTER_SETUP.md
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         {
             let nm_dir = dir.join("nm_iface_ownership");
             fs::create_dir_all(&nm_dir).unwrap();

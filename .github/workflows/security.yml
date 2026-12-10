@@ -2,8 +2,7 @@ name: Security & Supply Chain
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
   schedule:
     - cron: '0 6 * * 1'
@@ -11,6 +10,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   trivy-fs:
@@ -20,10 +23,12 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - name: Run Trivy FS scan (SARIF report)
-        uses: aquasecurity/trivy-action@v0.36.0
+      - name: Run single-pass Trivy FS scan (SARIF report)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: 'fs'
           scan-ref: '.'
@@ -32,32 +37,61 @@ jobs:
           output: 'trivy-fs.sarif'
           ignore-unfixed: true
           exit-code: '0'
+          hide-progress: true
 
       - name: Upload Trivy SARIF results to GitHub Security
-        uses: github/codeql-action/upload-sarif@v4
-        if: always()
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           sarif_file: 'trivy-fs.sarif'
           category: 'trivy-fs'
 
-      - name: Enforce Trivy CRITICAL vulnerability gate
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          scan-type: 'fs'
-          scan-ref: '.'
-          scanners: 'vuln,secret,misconfig'
-          format: 'table'
-          severity: 'CRITICAL'
-          ignore-unfixed: true
-          exit-code: '1'
+      - name: Enforce CRITICAL gate from single-pass SARIF
+        shell: bash
+        run: |
+          set -euo pipefail
+          jq -er '
+            if (.runs | type != "array" or length == 0) then
+              ("ERROR: Trivy SARIF report contains no runs (failing closed).\n" | halt_error(1))
+            else
+              [
+                .runs[] |
+                ((.tool.driver.rules // []) | map(select(.id != null) | {key: .id, value: .}) | from_entries) as $rules |
+                (.results // [])[] |
+                (.ruleId // "") as $rid |
+                (.message.text // "") as $msg |
+                ($rules[$rid].properties // {}) as $rprops |
+                (.properties // {}) as $props |
+                (([($rprops.tags // [])[], ($props.tags // [])[]] | map(tostring | ascii_upcase)) | index("CRITICAL") != null) as $has_crit_tag |
+                ((($props.severity // $rprops.severity // "") | tostring | ascii_upcase) == "CRITICAL") as $has_crit_sev |
+                ($msg | test("(^|\r?\n)Severity:[ \t]*CRITICAL\\b"; "i")) as $has_crit_msg |
+                select($has_crit_tag or $has_crit_sev or $has_crit_msg) |
+                "  - \($rid) (cvss=\($props["security-severity"] // $rprops["security-severity"] // "n/a")): \((($msg | split("\n"))[0]) // "(no message)")"
+              ] |
+              if length > 0 then
+                ("ERROR: Trivy found CRITICAL issue(s):\n" + join("\n") + "\n" | halt_error(1))
+              else
+                "Trivy single-pass CRITICAL gate passed (0 CRITICAL findings)."
+              end
+            end
+          ' trivy-fs.sarif
 
   gitleaks:
     name: Gitleaks Secret Scan
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Install pinned gitleaks v8.30.1 and scan repository
+      - name: Install pinned gitleaks v8.30.1 and scan working tree + git history
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
         shell: bash
         run: |
           set -euo pipefail
@@ -70,25 +104,31 @@ jobs:
             -o "${tmpdir}/gitleaks.tar.gz"
           echo "${GITLEAKS_SHA256}  ${tmpdir}/gitleaks.tar.gz" | sha256sum -c -
           tar -xzf "${tmpdir}/gitleaks.tar.gz" -C "${tmpdir}" gitleaks
-          "${tmpdir}/gitleaks" version
-          "${tmpdir}/gitleaks" dir . --no-banner --redact
+          GL="${tmpdir}/gitleaks"
+          "$GL" version
+          "$GL" dir . --no-banner --redact
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE" ] && [ -n "$PR_HEAD" ] \
+             && git cat-file -e "${PR_BASE}^{commit}" 2>/dev/null \
+             && git cat-file -e "${PR_HEAD}^{commit}" 2>/dev/null; then
+            "$GL" git . --log-opts="--diff-merges=separate ${PR_BASE}..${PR_HEAD}" --no-banner --redact
+          elif [ "$EVENT_NAME" = "push" ] && [ -n "$PUSH_BEFORE" ] \
+               && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ] \
+               && git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+            "$GL" git . --log-opts="--diff-merges=separate ${PUSH_BEFORE}..${HEAD_SHA}" --no-banner --redact
+          else
+            "$GL" git . --log-opts="--full-history --all --diff-filter=tuxdb --diff-merges=separate" --no-banner --redact
+          fi
 
   rust-supply-chain:
-    name: Rust Supply Chain (cargo-deny & cargo-audit)
+    name: Rust Supply Chain (cargo-deny)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Rust stable toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Install cargo-deny and cargo-audit
-        uses: taiki-e/install-action@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          tool: cargo-deny@0.22.3,cargo-audit
+          persist-credentials: false
 
       - name: Run cargo-deny (advisories, bans, licenses, sources)
-        run: cargo deny check advisories bans licenses sources
-
-      - name: Run cargo-audit (RustSec advisory scan)
-        run: cargo audit
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
+        with:
+          command: check
+          command-arguments: advisories bans licenses sources

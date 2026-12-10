@@ -2,29 +2,37 @@ name: CI
 
 on:
   push:
-    branches:
-      - '**'
-    tags:
-      - 'v*'
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   lint-and-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Install Rust toolchain with clippy and rustfmt
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: clippy, rustfmt
 
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-bin: "false"
+
       - name: Install libclang for libbzip3-sys bindgen
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libclang-dev
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libclang-dev
 
       - name: Check Rust formatting
         run: cargo fmt --all -- --check
@@ -32,48 +40,30 @@ jobs:
       - name: Clippy lint all targets
         run: cargo clippy --locked --all-targets -- -D warnings
 
-      - name: Run unit and integration tests (debug)
+      - name: Run unit and integration tests
         run: cargo test --locked
-
-      - name: Run unit and integration tests (release)
-        run: cargo test --locked --release
 
       - name: Validate Linux tuning script
         run: |
           bash -n scripts/tune-linux.sh
           shellcheck scripts/tune-linux.sh
 
-  debian-13-check:
-    runs-on: ubuntu-latest
-    container: debian:13-slim
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Debian 13 build toolchain, libclang, and Rust stable
-        shell: bash
-        run: |
-          set -euo pipefail
-          apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            build-essential pkg-config libclang-dev curl ca-certificates
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-            | sh -s -- -y --profile minimal --default-toolchain stable --component clippy
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-
-      - name: Clippy lint and run test suite on Debian 13 (glibc 2.41)
-        run: |
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo test --locked
-
   macos-check:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Install Rust toolchain with clippy
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: clippy
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-bin: "false"
 
       - name: Ensure libclang is available for libbzip3-sys bindgen
         run: |
@@ -84,20 +74,30 @@ jobs:
             echo "LIBCLANG_PATH=$(brew --prefix llvm)/lib" >> "$GITHUB_ENV"
           fi
 
-      - name: Check and Clippy lint all macOS targets
+      - name: Clippy lint, full test suite & CLI smoke test (macOS ARM64)
         run: |
-          cargo check --locked --all-targets
+          set -euo pipefail
           cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+          cargo build --locked --bin crushgrid
+          ./target/debug/crushgrid --version
 
   windows-check:
     runs-on: windows-2025
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Install Rust toolchain with clippy
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: clippy
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-bin: "false"
 
       - name: Ensure libclang is available for libbzip3-sys bindgen
         shell: bash
@@ -107,11 +107,18 @@ jobs:
           fi
           echo "LIBCLANG_PATH=C:\\Program Files\\LLVM\\bin" >> "$GITHUB_ENV"
 
-      - name: Check Windows targets compile cleanly
-        run: cargo check --locked --all-targets
-
-      - name: Clippy lint all Windows targets
-        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Clippy lint, full test suite & CLI smoke test (Windows MSVC)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          cargo clippy --locked --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --locked --bin crushgrid
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\target\debug\crushgrid.exe --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Validate Windows tuning script parser syntax and PSScriptAnalyzer
         shell: pwsh

@@ -2,6 +2,13 @@
 
 All notable changes to `crushgrid` (formerly `squiz-archive`) follow Semantic Versioning (`MAJOR.MINOR.PATCH`).
 
+## [1.2.4] - 2026-12-10
+
+### Changed
+- Eliminated CI/CD duplication between GitHub Actions and CircleCI: GitHub Actions runs cached Ubuntu, Windows (`windows-2025`), and macOS ARM64 (`macos-15`) test suites with `Swatinem/rust-cache` and `concurrency` guards, while CircleCI builds static musl packages directly inside `rust:1-alpine3.22` (`clang20` + `clang20-libclang`) with `rustc`-keyed caches and verifies all 5 Linux distros.
+- Enabled full `cargo test --locked` execution on Windows and macOS runners and updated cross-platform test guards for Windows CRLF and macOS APFS/BSD behavior.
+- Hardened release and security pipelines: added 5-second `preflight` SemVer tag check, parallel thin-LTO release test validation, `release`-gated `publish-oci` with dual-arch Trivy scans, prerelease guards on stable publish jobs, 100% SHA-pinned GitHub Actions, single-pass Trivy SARIF CRITICAL gate, full-history Gitleaks fallback, pinned Arch AUR Ed25519 host key with deterministic `.SRCINFO`, and SHA-256-verified Komac v2.17.2.
+
 ## [1.2.3] - 2026-12-10
 
 ### Changed

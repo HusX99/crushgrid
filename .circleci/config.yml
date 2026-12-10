@@ -1,4 +1,5 @@
-# CircleCI v2.1 configuration — Hybrid Multi-Distro Docker Verification Matrix
+# CircleCI v2.1 configuration — Static musl Packaging & 5-Distro Smoke Matrix
+# Complementary to GitHub Actions (zero overlap with GHA Ubuntu/Windows/macOS test suites).
 version: 2.1
 
 commands:
@@ -30,38 +31,42 @@ commands:
 
 jobs:
   build-and-verify:
-    machine:
-      image: ubuntu-2404:current
+    docker:
+      - image: rust:1-alpine3.22
     resource_class: large
+    environment:
+      CARGO_HOME: /tmp/cg-musl-cargo
+      CARGO_TARGET_DIR: /tmp/cg-musl-target
+      CARGO_INCREMENTAL: "0"
+      LIBCLANG_PATH: /usr/lib
     steps:
-      - checkout
-
       - run:
-          name: Install host build tools, ShellCheck, and Rust stable toolchain
+          name: Install Alpine checkout & libclang tools and record rustc version
+          shell: /bin/sh -eu
           command: |
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends build-essential pkg-config libclang-dev shellcheck file
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable --component clippy,rustfmt
-            echo 'export PATH="$HOME/.cargo/bin:$PATH"' >> "$BASH_ENV"
+            apk add --no-cache \
+              git openssh-client tar gzip \
+              clang20 clang20-libclang pkgconf curl file
+            rustc -Vv > /tmp/rustc-version.txt
+            cat /tmp/rustc-version.txt
+
+      - checkout
 
       - restore_cache:
           keys:
-            - crushgrid-cargo-v2-{{ checksum "Cargo.lock" }}
-            - crushgrid-cargo-v2-
+            - crushgrid-musl-reg-v4-{{ checksum "Cargo.lock" }}
+            - crushgrid-musl-reg-v4-
+
+      - restore_cache:
+          keys:
+            - crushgrid-musl-target-v4-{{ checksum "/tmp/rustc-version.txt" }}-{{ checksum "Cargo.lock" }}
+            - crushgrid-musl-target-v4-{{ checksum "/tmp/rustc-version.txt" }}-
 
       - run:
-          name: Lint shell scripts, formatting, Clippy (-D warnings), and release tests
+          name: Build static x86_64-unknown-linux-musl CLI & package .deb / .rpm / .apk (nFPM v2.49.0)
+          shell: /bin/sh -eu
           command: |
-            bash -n scripts/tune-linux.sh
-            shellcheck -S warning scripts/tune-linux.sh
-            cargo fmt --all -- --check
-            cargo clippy --locked --all-targets -- -D warnings
-            cargo test --locked --release
-
-      - run:
-          name: Build static x86_64-unknown-linux-musl CLI inside alpine:3.21
-          command: |
-            mkdir -p /tmp/cg-musl-target /tmp/cg-musl-cargo /tmp/workspace/bin
+            mkdir -p "$CARGO_HOME" "$CARGO_TARGET_DIR" /tmp/workspace/bin /tmp/workspace/dist /tmp/nfpm
             printf '%s\n' \
               '#!/bin/sh' \
               'rustc="$1"; shift' \
@@ -71,40 +76,20 @@ jobs:
               '  esac' \
               'done' \
               'exec "$rustc" "$@" -C target-feature=-crt-static' \
-              > /tmp/cg-musl-cargo/rustc-host-dyn.sh
-            chmod +x /tmp/cg-musl-cargo/rustc-host-dyn.sh
-            docker run --rm \
-              -v "$PWD:/src:ro" \
-              -v /tmp/cg-musl-target:/target \
-              -v /tmp/cg-musl-cargo:/cargo \
-              -e CARGO_HOME=/cargo \
-              -e RUSTUP_HOME=/cargo/rustup \
-              -e CARGO_TARGET_DIR=/target \
-              -e RUSTC_WRAPPER=/cargo/rustc-host-dyn.sh \
-              -e LIBCLANG_PATH=/usr/lib \
-              -e RUSTFLAGS="-C target-feature=+crt-static" \
-              -w /src \
-              alpine:3.21 sh -euxc '
-                apk add --no-cache build-base musl-dev clang19-dev clang19-libclang pkgconf curl ca-certificates file
-                if [ ! -x /cargo/bin/cargo ]; then
-                  curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable --no-modify-path
-                fi
-                export PATH="/cargo/bin:$PATH"
-                rustup target add x86_64-unknown-linux-musl
-                cargo build --locked --release --target x86_64-unknown-linux-musl
-                file /target/x86_64-unknown-linux-musl/release/crushgrid
-                file /target/x86_64-unknown-linux-musl/release/crushgrid | grep -qiE "statically linked|static-pie linked"
-                /target/x86_64-unknown-linux-musl/release/crushgrid --version
-              '
-            cp /tmp/cg-musl-target/x86_64-unknown-linux-musl/release/crushgrid /tmp/workspace/bin/crushgrid
-            chmod 0755 /tmp/workspace/bin/crushgrid
-            file /tmp/workspace/bin/crushgrid
-            ldd /tmp/workspace/bin/crushgrid 2>&1 || true
+              > /tmp/rustc-host-dyn.sh
+            chmod +x /tmp/rustc-host-dyn.sh
 
-      - run:
-          name: Package .deb, .rpm, .apk (nFPM v2.49.0) and static tarball with LGPL-3.0 notices
-          command: |
-            mkdir -p /tmp/nfpm /tmp/workspace/dist
+            RUSTC_WRAPPER=/tmp/rustc-host-dyn.sh \
+            RUSTFLAGS="-C target-feature=+crt-static" \
+              cargo build --locked --release --target x86_64-unknown-linux-musl
+
+            BIN="${CARGO_TARGET_DIR}/x86_64-unknown-linux-musl/release/crushgrid"
+            file "$BIN"
+            file "$BIN" | grep -qiE 'static(ally|-pie)? linked'
+            "$BIN" --version
+            cp "$BIN" /tmp/workspace/bin/crushgrid
+            chmod 0755 /tmp/workspace/bin/crushgrid
+
             NFPM_URL="https://github.com/goreleaser/nfpm/releases/download/v2.49.0/nfpm_2.49.0_Linux_x86_64.tar.gz"
             NFPM_SHA256="2afaa5ffb5e3493402e31e7c67a5a1fb42133e3f66fc315ca0051934125561c7"
             curl -fsSL "$NFPM_URL" -o /tmp/nfpm/nfpm.tar.gz
@@ -115,6 +100,7 @@ jobs:
               VERSION="$VERSION" ARCH=amd64 CRUSHGRID_BIN=/tmp/workspace/bin/crushgrid \
                 /tmp/nfpm/nfpm package -f packaging/nfpm.yaml -p "$pkg" -t /tmp/workspace/dist/
             done
+
             stage="/tmp/cg-stage-musl"
             rm -rf "$stage"
             mkdir -p "$stage/LICENSES"
@@ -130,11 +116,23 @@ jobs:
             )
             ls -lh /tmp/workspace/dist
 
+            # Prune final binary & crate artifacts before caching third-party deps
+            rm -rf \
+              "${CARGO_TARGET_DIR}/x86_64-unknown-linux-musl/release/crushgrid" \
+              "${CARGO_TARGET_DIR}/x86_64-unknown-linux-musl/release/crushgrid.d" \
+              "${CARGO_TARGET_DIR}/x86_64-unknown-linux-musl/release/deps/crushgrid"* \
+              "${CARGO_TARGET_DIR}/x86_64-unknown-linux-musl/release/deps/libcrushgrid"*
+
       - save_cache:
-          key: crushgrid-cargo-v2-{{ checksum "Cargo.lock" }}
+          key: crushgrid-musl-reg-v4-{{ checksum "Cargo.lock" }}
           paths:
-            - ~/.cargo/registry
-            - ~/.cargo/git
+            - /tmp/cg-musl-cargo/registry/index
+            - /tmp/cg-musl-cargo/registry/cache
+
+      - save_cache:
+          key: crushgrid-musl-target-v4-{{ checksum "/tmp/rustc-version.txt" }}-{{ checksum "Cargo.lock" }}
+          paths:
+            - /tmp/cg-musl-target
 
       - persist_to_workspace:
           root: /tmp/workspace
@@ -155,7 +153,7 @@ jobs:
           shell: /bin/sh -eu
           command: |
             apt-get update -qq
-            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates tar gzip
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates tar gzip
       - attach_workspace:
           at: /tmp/workspace
       - run:
@@ -167,8 +165,7 @@ jobs:
             printf '%s\n' "$deb_list" | grep -q '/usr/share/doc/crushgrid/LICENSE'
             printf '%s\n' "$deb_list" | grep -q '/usr/share/doc/crushgrid/THIRD_PARTY_NOTICES.md'
             printf '%s\n' "$deb_list" | grep -q '/usr/share/doc/crushgrid/LICENSES/LGPL-3.0.txt'
-            apt-get update
-            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ./crushgrid_*_amd64.deb
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ./crushgrid_*_amd64.deb
       - smoke-test-roundtrip
 
   verify-ubuntu-2404:
@@ -181,7 +178,7 @@ jobs:
           shell: /bin/sh -eu
           command: |
             apt-get update -qq
-            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates tar gzip
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates tar gzip
       - attach_workspace:
           at: /tmp/workspace
       - run:
@@ -192,8 +189,7 @@ jobs:
             deb_list="$(dpkg-deb -c ./crushgrid_*_amd64.deb)"
             printf '%s\n' "$deb_list" | grep -q 'usr/share/doc/crushgrid/THIRD_PARTY_NOTICES.md'
             printf '%s\n' "$deb_list" | grep -q 'usr/share/doc/crushgrid/LICENSES/LGPL-3.0.txt'
-            apt-get update -qq
-            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ./crushgrid_*_amd64.deb
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ./crushgrid_*_amd64.deb
             test -f /usr/share/licenses/crushgrid/THIRD_PARTY_NOTICES.md
             test -f /usr/share/licenses/crushgrid/LICENSES/LGPL-3.0.txt
       - smoke-test-roundtrip
@@ -255,7 +251,7 @@ jobs:
           name: Install workspace prerequisites (ca-certificates, tar, gzip)
           shell: /bin/sh -eu
           command: |
-            apk add --no-cache ca-certificates tar gzip
+            apk add --no-cache ca-certificates tar gzip file
       - attach_workspace:
           at: /tmp/workspace
       - run:
@@ -263,10 +259,9 @@ jobs:
           shell: /bin/sh -eu
           command: |
             cd /tmp/workspace/dist
-            apk add --no-cache file
-            apk add --allow-untrusted ./crushgrid_*_x86_64.apk
+            apk add --no-cache --allow-untrusted ./crushgrid_*_x86_64.apk
             file /usr/bin/crushgrid
-            file /usr/bin/crushgrid | grep -qiE 'statically linked|static-pie linked'
+            file /usr/bin/crushgrid | grep -qiE 'static(ally|-pie)? linked'
             test -f /usr/share/doc/crushgrid/THIRD_PARTY_NOTICES.md
             test -f /usr/share/doc/crushgrid/LICENSES/LGPL-3.0.txt
       - smoke-test-roundtrip

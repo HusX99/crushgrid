@@ -9,8 +9,71 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  preflight:
+    name: Preflight Tag & Version Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Assert strict SemVer tag matches Cargo.toml version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          CARGO_VER="$(awk -F'"' '/^version =/{print $2; exit}' Cargo.toml)"
+          if ! printf '%s\n' "$CARGO_VER" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "ERROR: Cargo.toml version '${CARGO_VER}' must match strict MAJOR.MINOR.PATCH" >&2
+            exit 1
+          fi
+          if [ "$REF_TYPE" = "tag" ]; then
+            if ! printf '%s\n' "$REF_NAME" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+              echo "ERROR: Release tag '${REF_NAME}' must match ^v[0-9]+\.[0-9]+\.[0-9]+$" >&2
+              exit 1
+            fi
+            if [ "$REF_NAME" != "v${CARGO_VER}" ]; then
+              echo "ERROR: Git tag '${REF_NAME}' does not match Cargo.toml version 'v${CARGO_VER}'" >&2
+              exit 1
+            fi
+          fi
+          echo "Preflight version check passed: v${CARGO_VER}"
+
+  validate:
+    name: Validate Release Tests (thin-LTO)
+    needs: [preflight]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-bin: "false"
+
+      - name: Install libclang for libbzip3-sys bindgen
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libclang-dev
+
+      - name: Run full release test suite (thin-LTO)
+        env:
+          CARGO_PROFILE_RELEASE_LTO: thin
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "4"
+        run: cargo test --locked --release
+
   build-linux-musl:
+    needs: [preflight]
     strategy:
       fail-fast: false
       matrix:
@@ -26,14 +89,36 @@ jobs:
 
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - name: Build static musl CLI inside alpine:3.21
+      - name: Resolve rust:1-alpine3.22 rustc version for cache key
+        id: rust_ver
+        shell: bash
+        run: |
+          set -euo pipefail
+          ver_hash="$(docker run --rm rust:1-alpine3.22 rustc -Vv | sha256sum | awk '{print substr($1,1,12)}')"
+          echo "hash=${ver_hash}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache musl Rust registry & target
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ${{ runner.temp }}/cg-musl-cargo/registry/index
+            ${{ runner.temp }}/cg-musl-cargo/registry/cache
+            ${{ runner.temp }}/cg-musl-target
+          key: crushgrid-rel-musl-${{ matrix.target }}-${{ steps.rust_ver.outputs.hash }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            crushgrid-rel-musl-${{ matrix.target }}-${{ steps.rust_ver.outputs.hash }}-
+
+      - name: Build static musl CLI inside rust:1-alpine3.22
         env:
           BUILD_TARGET: ${{ matrix.target }}
           ARTIFACT_NAME: ${{ matrix.artifact }}
         run: |
-          mkdir -p /tmp/cg-musl-target /tmp/cg-musl-cargo
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/cg-musl-target" "$RUNNER_TEMP/cg-musl-cargo"
           printf '%s\n' \
             '#!/bin/sh' \
             'rustc="$1"; shift' \
@@ -43,68 +128,78 @@ jobs:
             '  esac' \
             'done' \
             'exec "$rustc" "$@" -C target-feature=-crt-static' \
-            > /tmp/cg-musl-cargo/rustc-host-dyn.sh
-          chmod +x /tmp/cg-musl-cargo/rustc-host-dyn.sh
+            > "$RUNNER_TEMP/cg-musl-cargo/rustc-host-dyn.sh"
+          chmod +x "$RUNNER_TEMP/cg-musl-cargo/rustc-host-dyn.sh"
           docker run --rm \
             -v "$PWD:/src:ro" \
-            -v /tmp/cg-musl-target:/target \
-            -v /tmp/cg-musl-cargo:/cargo \
+            -v "$RUNNER_TEMP/cg-musl-target:/target" \
+            -v "$RUNNER_TEMP/cg-musl-cargo:/cargo" \
             -e CARGO_HOME=/cargo \
-            -e RUSTUP_HOME=/cargo/rustup \
             -e CARGO_TARGET_DIR=/target \
+            -e CARGO_INCREMENTAL=0 \
             -e RUSTC_WRAPPER=/cargo/rustc-host-dyn.sh \
             -e LIBCLANG_PATH=/usr/lib \
             -e RUSTFLAGS="-C target-feature=+crt-static" \
             -e BUILD_TARGET="$BUILD_TARGET" \
             -w /src \
-            alpine:3.21 sh -euxc '
-              apk add --no-cache build-base musl-dev clang19-dev clang19-libclang pkgconf curl ca-certificates file
-              if [ ! -x /cargo/bin/cargo ]; then
-                curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable --no-modify-path
-              fi
-              export PATH="/cargo/bin:$PATH"
-              rustup target add "$BUILD_TARGET"
+            rust:1-alpine3.22 sh -euxc '
+              apk add --no-cache clang20 clang20-libclang pkgconf file
               cargo build --locked --release --target "$BUILD_TARGET"
               bin="/target/${BUILD_TARGET}/release/crushgrid"
               file "$bin"
-              file "$bin" | grep -qiE "statically linked|static-pie linked"
+              file "$bin" | grep -qiE "static(ally|-pie)? linked"
               "$bin" --version
             '
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/cg-musl-target" "$RUNNER_TEMP/cg-musl-cargo"
 
           stage="stage-${ARTIFACT_NAME}"
           rm -rf "$stage"
           mkdir -p "$stage/LICENSES"
-          cp "/tmp/cg-musl-target/${BUILD_TARGET}/release/crushgrid" "$stage/crushgrid"
+          cp "$RUNNER_TEMP/cg-musl-target/${BUILD_TARGET}/release/crushgrid" "$stage/crushgrid"
           chmod 0755 "$stage/crushgrid"
           cp LICENSE THIRD_PARTY_NOTICES.md "$stage/"
           cp LICENSES/*.txt "$stage/LICENSES/"
           tar -czf "${ARTIFACT_NAME}.tar.gz" -C "$stage" .
+          rm -rf \
+            "$RUNNER_TEMP/cg-musl-target/${BUILD_TARGET}/release/crushgrid" \
+            "$RUNNER_TEMP/cg-musl-target/${BUILD_TARGET}/release/crushgrid.d" \
+            "$RUNNER_TEMP/cg-musl-target/${BUILD_TARGET}/release/deps/crushgrid"* \
+            "$RUNNER_TEMP/cg-musl-target/${BUILD_TARGET}/release/deps/libcrushgrid"*
 
       - name: Upload static musl release archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.artifact }}.tar.gz
+          if-no-files-found: error
 
   build-linux-gnu:
+    needs: [preflight]
     runs-on: ubuntu-latest
-    container: debian:12
+    container: rust:1-slim-bookworm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - name: Install Debian 12 baseline toolchain, libclang, and Rust stable
+      - name: Install Debian 12 baseline C/C++ toolchain & libclang
         shell: bash
         run: |
           set -euo pipefail
-          apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            build-essential pkg-config libclang-dev curl ca-certificates
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-            | sh -s -- -y --profile minimal --default-toolchain stable
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            build-essential pkg-config libclang-dev
+
+      - name: Cache Debian 12 Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: deb12-gnu
+          cache-bin: "false"
 
       - name: Build baseline glibc (Debian 12) binary and LGPL-3.0 bzip3 source tarball
+        shell: bash
         run: |
+          set -euo pipefail
           cargo build --locked --release --target x86_64-unknown-linux-gnu
           stage="stage-crushgrid-linux-x86_64-gnu"
           rm -rf "$stage"
@@ -125,18 +220,21 @@ jobs:
           tar -czf crushgrid-third-party-bzip3-source.tar.gz -C bzip3-src .
 
       - name: Upload baseline glibc release archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: crushgrid-linux-x86_64-gnu
           path: crushgrid-linux-x86_64-gnu.tar.gz
+          if-no-files-found: error
 
       - name: Upload bundled libbzip3 corresponding source
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: crushgrid-third-party-bzip3-source
           path: crushgrid-third-party-bzip3-source.tar.gz
+          if-no-files-found: error
 
   build-desktop:
+    needs: [preflight]
     strategy:
       fail-fast: false
       matrix:
@@ -152,22 +250,33 @@ jobs:
 
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: ${{ matrix.target }}
 
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: release-${{ matrix.target }}
+          cache-bin: "false"
+
       - name: Install libclang for libbzip3-sys bindgen
+        env:
+          RUNNER_OS_NAME: ${{ runner.os }}
         shell: bash
         run: |
-          if [ "${{ runner.os }}" = "macOS" ]; then
+          set -euo pipefail
+          if [ "$RUNNER_OS_NAME" = "macOS" ]; then
             if [ -f "$(xcode-select -p)/usr/lib/libclang.dylib" ]; then
               echo "LIBCLANG_PATH=$(xcode-select -p)/usr/lib" >> "$GITHUB_ENV"
             else
               brew install llvm
               echo "LIBCLANG_PATH=$(brew --prefix llvm)/lib" >> "$GITHUB_ENV"
             fi
-          elif [ "${{ runner.os }}" = "Windows" ]; then
+          elif [ "$RUNNER_OS_NAME" = "Windows" ]; then
             if [ ! -f "C:/Program Files/LLVM/bin/libclang.dll" ]; then
               choco install -y llvm
             fi
@@ -186,14 +295,16 @@ jobs:
           BUILD_TARGET: ${{ matrix.target }}
           ARTIFACT_NAME: ${{ matrix.artifact }}
           BIN_NAME: ${{ matrix.bin }}
+          RUNNER_OS_NAME: ${{ runner.os }}
         run: |
+          set -euo pipefail
           stage="stage-${ARTIFACT_NAME}"
           rm -rf "$stage"
           mkdir -p "$stage/LICENSES"
           cp "target/${BUILD_TARGET}/release/${BIN_NAME}" "$stage/${BIN_NAME}"
           cp LICENSE THIRD_PARTY_NOTICES.md "$stage/"
           cp LICENSES/*.txt "$stage/LICENSES/"
-          if [ "${{ runner.os }}" = "Windows" ]; then
+          if [ "$RUNNER_OS_NAME" = "Windows" ]; then
             powershell -NoProfile -Command "Compress-Archive -Path '$stage/*' -DestinationPath '${ARTIFACT_NAME}.zip' -Force"
             pkg_file="${ARTIFACT_NAME}.zip"
           else
@@ -203,20 +314,22 @@ jobs:
           echo "PKG_FILE=$pkg_file" >> "$GITHUB_ENV"
 
       - name: Upload packaged desktop archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ matrix.artifact }}
           path: ${{ env.PKG_FILE }}
+          if-no-files-found: error
 
   package-linux:
-    needs:
-      - build-linux-musl
+    needs: [build-linux-musl]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Download static musl archives
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: crushgrid-linux-*-musl
           path: dist-musl
@@ -224,6 +337,7 @@ jobs:
 
       - name: Package .deb, .rpm, and .apk for amd64 and arm64 via nFPM v2.49.0
         run: |
+          set -euo pipefail
           mkdir -p /tmp/nfpm dist-packages /tmp/bins/amd64 /tmp/bins/arm64
           NFPM_URL="https://github.com/goreleaser/nfpm/releases/download/v2.49.0/nfpm_2.49.0_Linux_x86_64.tar.gz"
           NFPM_SHA256="2afaa5ffb5e3493402e31e7c67a5a1fb42133e3f66fc315ca0051934125561c7"
@@ -251,6 +365,7 @@ jobs:
 
       - name: Smoke-test .deb (Debian 13), .rpm (Fedora 42), and .apk (Alpine 3.21)
         run: |
+          set -euo pipefail
           printf '%s\n' \
             '#!/bin/sh' \
             'set -eu' \
@@ -279,8 +394,8 @@ jobs:
             deb_list="$(dpkg-deb -c /pkg/crushgrid_*_amd64.deb)"
             printf "%s\n" "$deb_list" | grep -q "/usr/share/doc/crushgrid/THIRD_PARTY_NOTICES.md"
             printf "%s\n" "$deb_list" | grep -q "/usr/share/doc/crushgrid/LICENSES/LGPL-3.0.txt"
-            apt-get update
-            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /pkg/crushgrid_*_amd64.deb
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends /pkg/crushgrid_*_amd64.deb
             /smoke.sh
           '
 
@@ -296,153 +411,24 @@ jobs:
           docker run --rm -v "$PWD/dist-packages:/pkg:ro" -v /tmp/cg-smoke.sh:/smoke.sh:ro alpine:3.21 sh -euc '
             apk add --no-cache file
             apk add --allow-untrusted /pkg/crushgrid_*_x86_64.apk
-            file /usr/bin/crushgrid | grep -qiE "statically linked|static-pie linked"
+            file /usr/bin/crushgrid | grep -qiE "static(ally|-pie)? linked"
             test -f /usr/share/doc/crushgrid/THIRD_PARTY_NOTICES.md
             test -f /usr/share/doc/crushgrid/LICENSES/LGPL-3.0.txt
             /smoke.sh
           '
 
       - name: Upload native Linux packages (.deb, .rpm, .apk)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: crushgrid-linux-packages
           path: |
             dist-packages/crushgrid_*.deb
             dist-packages/crushgrid-*.rpm
             dist-packages/crushgrid_*.apk
-
-  publish-oci:
-    name: Build, Scan & Publish Multi-Arch OCI Image (GHCR)
-    needs:
-      - build-linux-musl
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-      id-token: write
-      attestations: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Download static musl archives
-        uses: actions/download-artifact@v4
-        with:
-          pattern: crushgrid-linux-*-musl
-          path: dist-musl
-          merge-multiple: true
-
-      - name: Stage prebuilt static musl binaries for Dockerfile.oci
-        id: oci-meta
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p musl-bin-amd64 musl-bin-arm64
-          tar -xzf dist-musl/crushgrid-linux-x86_64-musl.tar.gz -C musl-bin-amd64 ./crushgrid
-          tar -xzf dist-musl/crushgrid-linux-arm64-musl.tar.gz -C musl-bin-arm64 ./crushgrid
-          chmod 0755 musl-bin-amd64/crushgrid musl-bin-arm64/crushgrid
-
-          if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
-            version="${GITHUB_REF_NAME#v}"
-          else
-            version="$(awk -F'"' '/^version =/{print $2; exit}' Cargo.toml)"
-          fi
-          created="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
-          echo "created=${created}" >> "$GITHUB_OUTPUT"
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Build local linux/amd64 OCI image for pre-push verification and Trivy scan
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: packaging/Dockerfile.oci
-          platforms: linux/amd64
-          load: true
-          push: false
-          tags: crushgrid-oci-scan:local
-          build-args: |
-            VERSION=${{ steps.oci-meta.outputs.version }}
-            REVISION=${{ github.sha }}
-            CREATED=${{ steps.oci-meta.outputs.created }}
-
-      - name: Smoke-test local OCI image and verify LGPL-3.0 notices
-        shell: bash
-        run: |
-          set -euo pipefail
-          docker run --rm crushgrid-oci-scan:local --version
-          cid="$(docker create crushgrid-oci-scan:local)"
-          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true; rm -f /tmp/oci-files.txt' EXIT
-          docker export "$cid" | tar -t > /tmp/oci-files.txt
-          grep -qx 'usr/local/bin/crushgrid' /tmp/oci-files.txt
-          grep -qx 'usr/share/licenses/crushgrid/LICENSE' /tmp/oci-files.txt
-          grep -qx 'usr/share/licenses/crushgrid/THIRD_PARTY_NOTICES.md' /tmp/oci-files.txt
-          grep -qx 'usr/share/licenses/crushgrid/LICENSES/LGPL-3.0.txt' /tmp/oci-files.txt
-          grep -qx 'usr/share/licenses/crushgrid/LICENSES/GPL-3.0.txt' /tmp/oci-files.txt
-
-      - name: Scan local OCI image with Trivy (CRITICAL gate BEFORE push)
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          scan-type: 'image'
-          image-ref: 'crushgrid-oci-scan:local'
-          format: 'table'
-          severity: 'CRITICAL'
-          ignore-unfixed: true
-          exit-code: '1'
-
-      - name: Log in to GitHub Container Registry (GHCR)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Extract OCI metadata and tags (ghcr.io/husx99/crushgrid)
-        if: startsWith(github.ref, 'refs/tags/v')
-        id: meta
-        uses: docker/metadata-action@v6
-        with:
-          images: ghcr.io/husx99/crushgrid
-          flavor: |
-            latest=auto
-          tags: |
-            type=ref,event=tag
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-
-      - name: Push multi-arch OCI image (linux/amd64, linux/arm64) to GHCR
-        if: startsWith(github.ref, 'refs/tags/v')
-        id: push-oci
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: packaging/Dockerfile.oci
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          provenance: false
-          build-args: |
-            VERSION=${{ steps.oci-meta.outputs.version }}
-            REVISION=${{ github.sha }}
-            CREATED=${{ steps.oci-meta.outputs.created }}
-
-      - name: Attest SLSA build provenance for published OCI image digest
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: actions/attest-build-provenance@v4
-        with:
-          subject-name: ghcr.io/husx99/crushgrid
-          subject-digest: ${{ steps.push-oci.outputs.digest }}
-          push-to-registry: true
+          if-no-files-found: error
 
   release:
-    needs:
-      - build-linux-musl
-      - build-linux-gnu
-      - build-desktop
-      - package-linux
+    needs: [validate, build-linux-musl, build-linux-gnu, build-desktop, package-linux]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -450,20 +436,23 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: crushgrid-*
           merge-multiple: true
 
       - name: Generate CycloneDX SBOM via Trivy
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: 'fs'
           scan-ref: '.'
           format: 'cyclonedx'
           output: 'crushgrid-sbom.cdx.json'
+          hide-progress: true
 
       - name: Generate SHA256SUMS.txt
         shell: bash
@@ -486,13 +475,14 @@ jobs:
           cat SHA256SUMS.txt
 
       - name: Upload SHA256SUMS.txt artifact for downstream registry sync jobs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-checksums
           path: SHA256SUMS.txt
+          if-no-files-found: error
 
       - name: Install Cosign for keyless OIDC signing
-        uses: sigstore/cosign-installer@v4.1.4
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Sign SHA256SUMS.txt with keyless OIDC Cosign
         shell: bash
@@ -504,12 +494,13 @@ jobs:
             SHA256SUMS.txt
 
       - name: Attest SLSA build provenance for release archives, packages, and SBOM
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-checksums: SHA256SUMS.txt
 
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
+          prerelease: false
           files: |
             crushgrid-*.tar.gz
             crushgrid-*.zip
@@ -520,19 +511,186 @@ jobs:
             SHA256SUMS.txt
             SHA256SUMS.txt.sigstore.json
 
+  publish-oci:
+    name: Build, Scan & Publish Multi-Arch OCI Image (GHCR)
+    needs: [release]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Download static musl archives
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: crushgrid-linux-*-musl
+          path: dist-musl
+          merge-multiple: true
+
+      - name: Stage prebuilt static musl binaries for Dockerfile.oci
+        id: oci-meta
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p musl-bin-amd64 musl-bin-arm64
+          tar -xzf dist-musl/crushgrid-linux-x86_64-musl.tar.gz -C musl-bin-amd64 ./crushgrid
+          tar -xzf dist-musl/crushgrid-linux-arm64-musl.tar.gz -C musl-bin-arm64 ./crushgrid
+          chmod 0755 musl-bin-amd64/crushgrid musl-bin-arm64/crushgrid
+
+          version="${REF_NAME#v}"
+          created="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "created=${created}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract OCI metadata and tags (ghcr.io/husx99/crushgrid)
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
+        with:
+          images: ghcr.io/husx99/crushgrid
+          flavor: |
+            latest=auto
+          tags: |
+            type=ref,event=tag
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+
+      - name: Build multi-arch OCI image once and stage untagged by digest on GHCR
+        id: stage-oci
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: packaging/Dockerfile.oci
+          platforms: linux/amd64,linux/arm64
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: false
+          outputs: type=image,name=ghcr.io/husx99/crushgrid,push-by-digest=true,name-canonical=true,push=true
+          build-args: |
+            VERSION=${{ steps.oci-meta.outputs.version }}
+            REVISION=${{ github.sha }}
+            CREATED=${{ steps.oci-meta.outputs.created }}
+
+      - name: Resolve exact staged platform digests, smoke-test, and verify LGPL-3.0 notices
+        id: digests
+        env:
+          STAGE_DIGEST: ${{ steps.stage-oci.outputs.digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          RAW_INDEX="$(docker buildx imagetools inspect --raw "ghcr.io/husx99/crushgrid@${STAGE_DIGEST}")"
+          AMD64_DIGEST="$(printf '%s' "$RAW_INDEX" | jq -er '.manifests[] | select(.platform.os=="linux" and .platform.architecture=="amd64") | .digest')"
+          ARM64_DIGEST="$(printf '%s' "$RAW_INDEX" | jq -er '.manifests[] | select(.platform.os=="linux" and .platform.architecture=="arm64") | .digest')"
+          echo "amd64=${AMD64_DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "arm64=${ARM64_DIGEST}" >> "$GITHUB_OUTPUT"
+          docker pull --platform linux/amd64 "ghcr.io/husx99/crushgrid@${AMD64_DIGEST}"
+          docker pull --platform linux/arm64 "ghcr.io/husx99/crushgrid@${ARM64_DIGEST}"
+          docker run --rm "ghcr.io/husx99/crushgrid@${AMD64_DIGEST}" --version
+          docker run --rm --platform linux/arm64 "ghcr.io/husx99/crushgrid@${ARM64_DIGEST}" --version
+          cid="$(docker create "ghcr.io/husx99/crushgrid@${AMD64_DIGEST}")"
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true; rm -f /tmp/oci-files.txt' EXIT
+          docker export "$cid" | tar -t > /tmp/oci-files.txt
+          grep -qx 'usr/local/bin/crushgrid' /tmp/oci-files.txt
+          grep -qx 'usr/share/licenses/crushgrid/LICENSE' /tmp/oci-files.txt
+          grep -qx 'usr/share/licenses/crushgrid/THIRD_PARTY_NOTICES.md' /tmp/oci-files.txt
+          grep -qx 'usr/share/licenses/crushgrid/LICENSES/LGPL-3.0.txt' /tmp/oci-files.txt
+          grep -qx 'usr/share/licenses/crushgrid/LICENSES/GPL-3.0.txt' /tmp/oci-files.txt
+
+      - name: Scan staged linux/amd64 OCI digest with Trivy BEFORE promoting tags (CRITICAL gate)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          scan-type: 'image'
+          image-ref: 'ghcr.io/husx99/crushgrid@${{ steps.digests.outputs.amd64 }}'
+          format: 'table'
+          severity: 'CRITICAL'
+          ignore-unfixed: true
+          exit-code: '1'
+          hide-progress: true
+
+      - name: Scan staged linux/arm64 OCI digest with Trivy BEFORE promoting tags (CRITICAL gate)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          scan-type: 'image'
+          image-ref: 'ghcr.io/husx99/crushgrid@${{ steps.digests.outputs.arm64 }}'
+          format: 'table'
+          severity: 'CRITICAL'
+          ignore-unfixed: true
+          exit-code: '1'
+          hide-progress: true
+
+      - name: Attest SLSA build provenance for staged OCI index digest BEFORE promoting tags
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-name: ghcr.io/husx99/crushgrid
+          subject-digest: ${{ steps.stage-oci.outputs.digest }}
+          push-to-registry: true
+
+      - name: Promote verified & attested OCI index digest to public GHCR tags
+        env:
+          STAGE_DIGEST: ${{ steps.stage-oci.outputs.digest }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG_ARGS=()
+          FIRST_TAG=""
+          while IFS= read -r t; do
+            if [ -n "$t" ]; then
+              TAG_ARGS+=(--tag "$t")
+              if [ -z "$FIRST_TAG" ]; then
+                FIRST_TAG="$t"
+              fi
+            fi
+          done <<< "$TAGS"
+          if [ "${#TAG_ARGS[@]}" -eq 0 ]; then
+            echo "ERROR: No OCI tags resolved for promotion." >&2
+            exit 1
+          fi
+          docker buildx imagetools create --prefer-index=false "${TAG_ARGS[@]}" "ghcr.io/husx99/crushgrid@${STAGE_DIGEST}"
+          PROMOTED_DIGEST="$(docker buildx imagetools inspect "$FIRST_TAG" --format '{{.Manifest.Digest}}')"
+          echo "Attested digest : ${STAGE_DIGEST}"
+          echo "Promoted digest : ${PROMOTED_DIGEST}"
+          test "$PROMOTED_DIGEST" = "$STAGE_DIGEST"
+
   sync-taps:
     name: Sync Homebrew Tap & Scoop Bucket
-    needs:
-      - release
+    needs: [release]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Download release SHA256SUMS.txt
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: release-checksums
 
@@ -648,17 +806,18 @@ jobs:
 
   publish-aur:
     name: Publish AUR Package (crushgrid-bin)
-    needs:
-      - release
+    needs: [release]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Download release SHA256SUMS.txt
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: release-checksums
 
@@ -687,7 +846,9 @@ jobs:
 
           printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > "${tmpdir}/aur_key"
           chmod 0600 "${tmpdir}/aur_key"
-          ssh-keyscan -t ed25519,rsa aur.archlinux.org > "${tmpdir}/known_hosts"
+          # Official Arch Linux AUR Ed25519 host key (SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4)
+          printf '%s\n' "aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN" > "${tmpdir}/known_hosts"
+          chmod 0644 "${tmpdir}/known_hosts"
           export GIT_SSH_COMMAND="ssh -i ${tmpdir}/aur_key -o IdentitiesOnly=yes -o UserKnownHostsFile=${tmpdir}/known_hosts -o StrictHostKeyChecking=yes"
 
           git clone ssh://aur@aur.archlinux.org/crushgrid-bin.git "${tmpdir}/aur"
@@ -700,18 +861,33 @@ jobs:
             /^sha256sums_aarch64=/ { print "sha256sums_aarch64=(\x27" sha_arm "\x27)"; next }
             { print }
           ' packaging/aur/PKGBUILD > "${tmpdir}/aur/PKGBUILD"
+          bash -n "${tmpdir}/aur/PKGBUILD"
 
-          docker run --rm -v "${tmpdir}/aur/PKGBUILD:/tmp/PKGBUILD:ro" archlinux:latest bash -euo pipefail -c '
-            useradd -m builder
-            cp /tmp/PKGBUILD /home/builder/PKGBUILD
-            chown builder:builder /home/builder/PKGBUILD
-            su - builder -c "cd /home/builder && makepkg --printsrcinfo"
-          ' > "${tmpdir}/aur/.SRCINFO"
+          printf '%s\n' \
+            "pkgbase = crushgrid-bin" \
+            "$(printf '\t')pkgdesc = Distributed multi-node compression and archival CLI (Zstd, Bzip3, PPMd, LZMA2+BCJ, LZ4) with BLAKE3 dedup and AES-256-GCM" \
+            "$(printf '\t')pkgver = ${VERSION}" \
+            "$(printf '\t')pkgrel = 1" \
+            "$(printf '\t')url = https://github.com/HusX99/crushgrid" \
+            "$(printf '\t')arch = x86_64" \
+            "$(printf '\t')arch = aarch64" \
+            "$(printf '\t')license = MIT" \
+            "$(printf '\t')license = LGPL-3.0-only" \
+            "$(printf '\t')provides = crushgrid" \
+            "$(printf '\t')conflicts = crushgrid" \
+            "$(printf '\t')options = !strip" \
+            "$(printf '\t')options = !debug" \
+            "$(printf '\t')source_x86_64 = crushgrid-bin-${VERSION}-x86_64.tar.gz::https://github.com/HusX99/crushgrid/releases/download/v${VERSION}/crushgrid-linux-x86_64-musl.tar.gz" \
+            "$(printf '\t')sha256sums_x86_64 = ${SHA_LINUX_X64}" \
+            "$(printf '\t')source_aarch64 = crushgrid-bin-${VERSION}-aarch64.tar.gz::https://github.com/HusX99/crushgrid/releases/download/v${VERSION}/crushgrid-linux-arm64-musl.tar.gz" \
+            "$(printf '\t')sha256sums_aarch64 = ${SHA_LINUX_ARM64}" \
+            "" \
+            "pkgname = crushgrid-bin" > "${tmpdir}/aur/.SRCINFO"
 
           (
             cd "${tmpdir}/aur"
-            git config user.name "HusX99"
-            git config user.email "HusX99@users.noreply.github.com"
+            git config user.name "HusX"
+            git config user.email "95679389+HusX99@users.noreply.github.com"
             git add PKGBUILD .SRCINFO
             if git diff --cached --quiet; then
               echo "AUR crushgrid-bin already up to date for v${VERSION}."
@@ -723,39 +899,42 @@ jobs:
 
   publish-winget:
     name: Publish WinGet Package
-    needs:
-      - release
+    needs: [release]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - name: Check WINGET_GITHUB_TOKEN availability
-        id: check-winget
-        shell: bash
+      - name: Submit CrushGrid release to WinGet via SHA-256-verified Komac v2.17.2
         env:
-          WINGET_GITHUB_TOKEN: ${{ secrets.WINGET_GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.WINGET_GITHUB_TOKEN }}
+          REF_NAME: ${{ github.ref_name }}
+        shell: bash
         run: |
           set -euo pipefail
-          if [ -n "${WINGET_GITHUB_TOKEN:-}" ]; then
-            echo "configured=true" >> "$GITHUB_OUTPUT"
-          else
+          if [ -z "${GITHUB_TOKEN:-}" ]; then
             echo "WINGET_GITHUB_TOKEN not configured; skipping WinGet submission."
-            echo "configured=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
-
-      - name: Submit CrushGrid release to WinGet (microsoft/winget-pkgs)
-        if: steps.check-winget.outputs.configured == 'true'
-        uses: vedantmgoyal9/winget-releaser@v2
-        with:
-          identifier: HusX99.CrushGrid
-          installers-regex: 'crushgrid-windows-x86_64\.zip$'
-          token: ${{ secrets.WINGET_GITHUB_TOKEN }}
+          VERSION="${REF_NAME#v}"
+          KOMAC_VER="2.17.2"
+          KOMAC_SHA256="b03b020eec98acfb0b53e284a6e21815b884be33de6785b97e7a120f0e748966"
+          tmpdir="$(mktemp -d)"
+          trap 'rm -rf "$tmpdir"' EXIT
+          curl -fsSL "https://github.com/russellbanks/Komac/releases/download/v${KOMAC_VER}/komac-${KOMAC_VER}-x86_64-unknown-linux-gnu.tar.gz" \
+            -o "${tmpdir}/komac.tar.gz"
+          echo "${KOMAC_SHA256}  ${tmpdir}/komac.tar.gz" | sha256sum -c -
+          tar -xzf "${tmpdir}/komac.tar.gz" -C "$tmpdir"
+          KOMAC_BIN="$(find "$tmpdir" -type f -name komac | head -n 1)"
+          chmod 0755 "$KOMAC_BIN"
+          "$KOMAC_BIN" update HusX99.CrushGrid \
+            --version "$VERSION" \
+            --urls "https://github.com/HusX99/crushgrid/releases/download/${REF_NAME}/crushgrid-windows-x86_64.zip" \
+            --submit
 
   publish-crates:
     name: Publish Crate to crates.io
-    needs:
-      - release
+    needs: [release]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -777,19 +956,21 @@ jobs:
 
       - name: Checkout repository
         if: steps.check-crates.outputs.configured == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Install Rust stable toolchain
         if: steps.check-crates.outputs.configured == 'true'
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Install libclang for libbzip3-sys verification during cargo publish
         if: steps.check-crates.outputs.configured == 'true'
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libclang-dev
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libclang-dev
 
       - name: Publish crushgrid to crates.io
         if: steps.check-crates.outputs.configured == 'true'
