@@ -2,6 +2,11 @@
 
 All notable changes to `crushgrid` (formerly `squiz-archive`) follow Semantic Versioning (`MAJOR.MINOR.PATCH`).
 
+## [1.2.3] - 2026-12-10
+
+### Changed
+- Updated the repository emblem (`assets/crushgrid-emblem-{light,dark}.svg`) with the simplified multi-node compression mark tuned for both light and dark backgrounds.
+
 ## [1.2.2] - 2026-12-10
 
 ### Changed
