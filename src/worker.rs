@@ -443,13 +443,16 @@ fn is_peer_disconnected(stream: &TcpStream) -> bool {
         if ready <= 0 {
             return false;
         }
-        if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0 {
+        if (pfd.revents & (POLLERR | POLLNVAL)) != 0 {
             return true;
         }
         if (pfd.revents & POLLRDNORM) != 0 {
             let mut byte = 0i8;
             let n = unsafe { recv(sock, &mut byte, 1, MSG_PEEK) };
             return n <= 0;
+        }
+        if (pfd.revents & POLLHUP) != 0 {
+            return true;
         }
         false
     }
