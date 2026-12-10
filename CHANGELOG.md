@@ -4,6 +4,9 @@ All notable changes to `crushgrid` (formerly `squiz-archive`) follow Semantic Ve
 
 ## [1.2.4] - 2026-12-10
 
+### Fixed
+- Fixed Windows directory-handle-relative unpack rename (`ERROR_INVALID_PARAMETER` / os error 87) by invoking `ntdll::NtSetInformationFile(FileRenameInformation)` with `RootDirectory` instead of Win32 `SetFileInformationByHandle(FileRenameInfo)`.
+
 ### Changed
 - Eliminated CI/CD duplication between GitHub Actions and CircleCI: GitHub Actions runs cached Ubuntu, Windows (`windows-2025`), and macOS ARM64 (`macos-15`) test suites with `Swatinem/rust-cache` and `concurrency` guards, while CircleCI builds static musl packages directly inside `rust:1-alpine3.22` (`clang20` + `clang20-libclang`) with `rustc`-keyed caches and verifies all 5 Linux distros.
 - Enabled full `cargo test --locked` execution on Windows and macOS runners and updated cross-platform test guards for Windows CRLF and macOS APFS/BSD behavior.

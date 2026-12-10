@@ -1831,15 +1831,25 @@ fn test_pass6_audit_regressions() {
     assert!(crate::dispatch(bad_dry).is_err());
 
     // [20] Benchmark never clobbers an input colliding with its `.crushgrid_bench_<pid>` scratch candidate,
-    // and passes explicitly non-UTF-8 native OsStr paths on Unix without converting to `str`.
+    // and passes explicitly non-UTF-8 native OsStr paths on Unix filesystems that allow them (APFS rejects EILSEQ).
     #[cfg(unix)]
     let bench_dir = {
         use std::os::unix::ffi::OsStringExt;
-        dir.join(std::ffi::OsString::from_vec(b"bench_nonutf8_\xff".to_vec()))
+        let nonutf8 = dir.join(std::ffi::OsString::from_vec(b"bench_nonutf8_\xff".to_vec()));
+        if fs::create_dir_all(&nonutf8).is_ok() {
+            nonutf8
+        } else {
+            let fallback = dir.join("bench_safe");
+            fs::create_dir_all(&fallback).unwrap();
+            fallback
+        }
     };
     #[cfg(not(unix))]
-    let bench_dir = dir.join("bench_safe");
-    fs::create_dir_all(&bench_dir).unwrap();
+    let bench_dir = {
+        let p = dir.join("bench_safe");
+        fs::create_dir_all(&p).unwrap();
+        p
+    };
     let bench_inp = bench_dir.join(format!(".crushgrid_bench_{}", std::process::id()));
     let bench_bytes = vec![0x5Au8; 64 * 1024];
     fs::write(&bench_inp, &bench_bytes).unwrap();
@@ -5243,7 +5253,7 @@ fn test_pass14_audit_regressions() {
             max_threads: 1,
             max_mem_bytes: 32 * 1024 * 1024,
             max_frame_bytes: 64 * 1024 * 1024,
-            allow_auth_only: false,
+            allow_auth_only: true,
         };
         let caps = crate::resource::local_worker_caps(Some(1), Some(32 * 1024 * 1024));
         let pool = std::sync::Arc::new(
@@ -5276,7 +5286,7 @@ fn test_pass14_audit_regressions() {
                 &caps,
                 pool,
                 mem_budget,
-                std::time::Duration::from_millis(1500),
+                std::time::Duration::from_millis(800),
             );
             let _ = done_tx.send(());
             res
@@ -5284,13 +5294,12 @@ fn test_pass14_audit_regressions() {
         let mut cli = TcpStream::connect(addr).unwrap();
         let _ = socket2::SockRef::from(&cli).set_recv_buffer_size(64 * 1024);
         let (mut cipher, _) =
-            client_handshake(&mut cli, tok, SecurityMode::Aead, 0, 1, 32).unwrap();
-        // Pre-encrypt all 8 x 512 KiB probes into memory while the worker is idle (so debug-mode AEAD
-        // CPU time under parallel test load never eats into the worker's TX timeout), then send them
-        // in one burst (< 10ms) and immediately close the client write half so server RX exits via
-        // client EOF WELL before server TX times out.
-        let mut wire_frames = Vec::with_capacity(8 * (512 * 1024 + 64));
-        let probe_bytes = vec![0x42u8; 512 * 1024];
+            client_handshake(&mut cli, tok, SecurityMode::AuthOnly, 0, 1, 32).unwrap();
+        // Pre-frame 8 x 2 MiB (16 MiB total) AuthOnly probes so RX drains all 8 frames (<= resp_tx
+        // capacity 10) + client EOF in milliseconds across Linux/macOS/Windows debug builds, while
+        // the 16 MiB reply burst exceeds even macOS's 4 MiB loopback send buffer and forces TX timeout.
+        let mut wire_frames = Vec::with_capacity(8 * (2 * 1024 * 1024 + 64));
+        let probe_bytes = vec![0x42u8; 2 * 1024 * 1024];
         for i in 0..8u64 {
             let mut body = probe_bytes.clone();
             let hdr = FrameHeader {
@@ -5305,10 +5314,10 @@ fn test_pass14_audit_regressions() {
             };
             cipher
                 .write_frame(&mut wire_frames, hdr, &mut body)
-                .expect("pre-encrypting probe frame must succeed");
+                .expect("pre-framing probe frame must succeed");
         }
         {
-            let write_deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            let write_deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
             let mut d_cli = crate::protocol::DeadlineTcp::new(
                 &mut cli,
                 write_deadline,
@@ -8962,25 +8971,38 @@ fn test_pass24_audit_regressions() {
         let mut unpacker =
             crate::archiver::MultiFileUnpacker::prepare(&orig_root, &entries, 5, false).unwrap();
         unpacker.write_slab(0, b"hello").unwrap();
-        // Rename original root away and place a fresh directory at the configured path
-        fs::rename(&orig_root, &moved_root).unwrap();
-        fs::create_dir(&orig_root).unwrap();
-        let err = unpacker.commit().expect_err(
-            "Pass-24 #1: commit must fail when output root is renamed/replaced before publication",
-        );
-        assert!(
-            format!("{:#}", err).contains("changed identity"),
-            "Pass-24 #1: unexpected root-revalidation error: {:#}",
-            err
-        );
-        assert!(
-            !orig_root.join("hello.txt").exists(),
-            "Pass-24 #1: replacement root must not receive published files"
-        );
-        assert!(
-            !moved_root.join("hello.txt").exists(),
-            "Pass-24 #1: relocated original root must not receive published files"
-        );
+        // On Unix, renaming an open directory succeeds, so commit() must detect the root identity change.
+        // On Windows NTFS, the open staging handle inside orig_root prevents renaming orig_root at the OS layer.
+        #[cfg(unix)]
+        {
+            fs::rename(&orig_root, &moved_root).unwrap();
+            fs::create_dir(&orig_root).unwrap();
+            let err = unpacker.commit().expect_err(
+                "Pass-24 #1: commit must fail when output root is renamed/replaced before publication",
+            );
+            assert!(
+                format!("{:#}", err).contains("changed identity"),
+                "Pass-24 #1: unexpected root-revalidation error: {:#}",
+                err
+            );
+            assert!(
+                !orig_root.join("hello.txt").exists(),
+                "Pass-24 #1: replacement root must not receive published files"
+            );
+            assert!(
+                !moved_root.join("hello.txt").exists(),
+                "Pass-24 #1: relocated original root must not receive published files"
+            );
+        }
+        #[cfg(windows)]
+        {
+            assert!(
+                fs::rename(&orig_root, &moved_root).is_err(),
+                "Pass-24 #1: Windows must prevent renaming output root while staging handle is pinned"
+            );
+            unpacker.commit().unwrap();
+            assert_eq!(fs::read(orig_root.join("hello.txt")).unwrap(), b"hello");
+        }
     }
 
     // (#11 & #12) Frame I/O timeout scales with payload size and separates admission wait from body read

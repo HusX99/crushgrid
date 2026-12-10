@@ -998,7 +998,7 @@ mod win_rel {
     const FILE_DELETE_ON_CLOSE: u32 = 0x0000_1000;
     const FILE_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 
-    const FILE_RENAME_INFO_CLASS: i32 = 3;
+    const FILE_RENAME_INFORMATION_CLASS: u32 = 10;
     const FILE_DISPOSITION_INFO_CLASS: i32 = 4;
 
     const STATUS_OBJECT_NAME_NOT_FOUND: i32 = 0xC000_0034u32 as i32;
@@ -1099,6 +1099,13 @@ mod win_rel {
             create_options: u32,
             ea_buffer: *const core::ffi::c_void,
             ea_length: u32,
+        ) -> i32;
+        fn NtSetInformationFile(
+            file_handle: RawHandle,
+            io_status_block: *mut IoStatusBlock,
+            file_information: *const core::ffi::c_void,
+            length: u32,
+            file_information_class: u32,
         ) -> i32;
         fn RtlNtStatusToDosError(status: i32) -> u32;
     }
@@ -2024,16 +2031,22 @@ mod win_rel {
                 name_bytes,
             );
         }
-        let ok = unsafe {
-            SetFileInformationByHandle(
+        let mut iosb = IoStatusBlock {
+            status_or_ptr: 0,
+            information: 0,
+        };
+        let status = unsafe {
+            NtSetInformationFile(
                 file.as_raw_handle(),
-                FILE_RENAME_INFO_CLASS,
+                &mut iosb,
                 raw_ptr.cast(),
-                total_bytes as u32,
+                alloc_bytes as u32,
+                FILE_RENAME_INFORMATION_CLASS,
             )
         };
-        if ok == 0 {
-            return Err(std::io::Error::last_os_error()).with_context(|| {
+        if status < 0 {
+            let win_err = unsafe { RtlNtStatusToDosError(status) };
+            return Err(std::io::Error::from_raw_os_error(win_err as i32)).with_context(|| {
                 format!(
                     "failed replacing target '{}'",
                     target_name.to_string_lossy()
