@@ -451,10 +451,7 @@ fn is_peer_disconnected(stream: &TcpStream) -> bool {
             let n = unsafe { recv(sock, &mut byte, 1, MSG_PEEK) };
             return n <= 0;
         }
-        if (pfd.revents & POLLHUP) != 0 {
-            return true;
-        }
-        false
+        (pfd.revents & POLLHUP) != 0
     }
     #[cfg(not(any(unix, windows)))]
     {
