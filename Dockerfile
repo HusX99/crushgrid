@@ -65,7 +65,7 @@ RUN set -eux; \
 
 FROM gcr.io/distroless/static-debian12:nonroot
 
-ARG VERSION="1.2.1"
+ARG VERSION="1.2.2"
 ARG REVISION=""
 ARG CREATED=""
 

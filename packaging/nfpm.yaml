@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://nfpm.goreleaser.com/schema.json
 # Usage (from repository root):
-#   VERSION=1.2.1 ARCH=amd64 CRUSHGRID_BIN=target/x86_64-unknown-linux-musl/release/crushgrid \
+#   VERSION=1.2.2 ARCH=amd64 CRUSHGRID_BIN=target/x86_64-unknown-linux-musl/release/crushgrid \
 #     nfpm package -f packaging/nfpm.yaml -p deb -t dist/
 name: "crushgrid"
 arch: "${ARCH}"

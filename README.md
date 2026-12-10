@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/HusX99/crushgrid/releases"><img src="assets/badges/version.svg" alt="version: 1.2.1" /></a>
+  <a href="https://github.com/HusX99/crushgrid/releases"><img src="assets/badges/version.svg" alt="version: 1.2.2" /></a>
   <a href="docs/ALGORITHMS.md"><img src="assets/badges/codecs.svg" alt="codecs: 6 + auto-slab" /></a>
   <a href="docs/ARCHITECTURE.md"><img src="assets/badges/crypto.svg" alt="crypto: BLAKE3 + AES-GCM" /></a>
   <a href="#install"><img src="assets/badges/binary.svg" alt="binary: bundled codecs" /></a>
