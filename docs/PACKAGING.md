@@ -34,7 +34,7 @@ Every GitHub Release also publishes `crushgrid-third-party-bzip3-source.tar.gz` 
 ### Debian 13 (Trixie) / Debian 12 / Ubuntu 24.04 (`.deb`)
 
 ```bash
-VERSION=1.2.4
+VERSION=1.2.5
 curl -fsSLO "https://github.com/HusX99/crushgrid/releases/download/v${VERSION}/crushgrid_${VERSION}_amd64.deb"
 curl -fsSLO "https://github.com/HusX99/crushgrid/releases/download/v${VERSION}/SHA256SUMS.txt"
 sha256sum -c --ignore-missing SHA256SUMS.txt
@@ -44,7 +44,7 @@ sudo apt-get install -y "./crushgrid_${VERSION}_amd64.deb"
 ### Fedora 42 / Rocky Linux 9 / RHEL 9 (`.rpm`)
 
 ```bash
-VERSION=1.2.4
+VERSION=1.2.5
 curl -fsSLO "https://github.com/HusX99/crushgrid/releases/download/v${VERSION}/crushgrid-${VERSION}-1.x86_64.rpm"
 curl -fsSLO "https://github.com/HusX99/crushgrid/releases/download/v${VERSION}/SHA256SUMS.txt"
 sha256sum -c --ignore-missing SHA256SUMS.txt
@@ -54,7 +54,7 @@ sudo dnf install -y "./crushgrid-${VERSION}-1.x86_64.rpm"
 ### Alpine Linux 3.21+ (`.apk`)
 
 ```bash
-VERSION=1.2.4
+VERSION=1.2.5
 curl -fsSLO "https://github.com/HusX99/crushgrid/releases/download/v${VERSION}/crushgrid_${VERSION}_x86_64.apk"
 curl -fsSLO "https://github.com/HusX99/crushgrid/releases/download/v${VERSION}/SHA256SUMS.txt"
 sha256sum -c --ignore-missing SHA256SUMS.txt
@@ -143,7 +143,7 @@ docker run --rm \
 # 2. Package with pinned nFPM v2.49.0
 mkdir -p /tmp/cg-dist
 for pkg in deb rpm apk; do
-  VERSION=1.2.4 ARCH=amd64 \
+  VERSION=1.2.5 ARCH=amd64 \
     CRUSHGRID_BIN=/tmp/cg-musl-target/x86_64-unknown-linux-musl/release/crushgrid \
     nfpm package -f packaging/nfpm.yaml -p "$pkg" -t /tmp/cg-dist/
 done

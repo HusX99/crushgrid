@@ -2,6 +2,13 @@
 
 All notable changes to `crushgrid` (formerly `squiz-archive`) follow Semantic Versioning (`MAJOR.MINOR.PATCH`).
 
+## [1.2.5] - 2026-12-11
+
+### Changed
+- Eliminated redundant `brew install llvm` (~40s per run) on macOS CI and release runners by probing Xcode's preinstalled `XcodeDefault.xctoolchain/usr/lib/libclang.dylib` and Command Line Tools paths first.
+- Accelerated GitHub Actions and CircleCI builds without weakening shipped binaries or security: upgraded GitHub Actions to Node 24 native pinned releases, added `CARGO_PROFILE_DEV_DEBUG: line-tables-only` in `ci.yml`, raised thin-LTO `codegen-units` to `16` for release validation and CircleCI packaging smoke tests (preserving full LTO on shipped GitHub Release binaries), parallelized Debian 13 / Fedora 42 / Alpine 3.21 release smoke containers, shared the Trivy DB cache (`skip-setup-trivy` + `cache: 'false'` on the second OCI arch scan), and trimmed redundant apt/dnf metadata overhead.
+- Added automated CI/CD, macOS libclang fast-path, and SemVer lockstep contract regression tests (`ci_cd_and_lockstep_contract_regressions`).
+
 ## [1.2.4] - 2026-12-10
 
 ### Fixed

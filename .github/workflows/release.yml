@@ -18,7 +18,7 @@ jobs:
     name: Preflight Tag & Version Check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -51,7 +51,7 @@ jobs:
     needs: [preflight]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -64,12 +64,12 @@ jobs:
           cache-bin: "false"
 
       - name: Install libclang for libbzip3-sys bindgen
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libclang-dev
+        run: sudo apt-get update -qq -o Acquire::Languages=none && sudo apt-get install -y -qq --no-install-recommends libclang-dev
 
       - name: Run full release test suite (thin-LTO)
         env:
           CARGO_PROFILE_RELEASE_LTO: thin
-          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "4"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
         run: cargo test --locked --release
 
   build-linux-musl:
@@ -89,7 +89,7 @@ jobs:
 
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -102,7 +102,7 @@ jobs:
           echo "hash=${ver_hash}" >> "$GITHUB_OUTPUT"
 
       - name: Cache musl Rust registry & target
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ${{ runner.temp }}/cg-musl-cargo/registry/index
@@ -167,7 +167,7 @@ jobs:
             "$RUNNER_TEMP/cg-musl-target/${BUILD_TARGET}/release/deps/libcrushgrid"*
 
       - name: Upload static musl release archive
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.artifact }}.tar.gz
@@ -178,7 +178,7 @@ jobs:
     runs-on: ubuntu-latest
     container: rust:1-slim-bookworm
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -186,7 +186,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          apt-get update -qq
+          apt-get update -qq -o Acquire::Languages=none
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
             build-essential pkg-config libclang-dev
 
@@ -220,14 +220,14 @@ jobs:
           tar -czf crushgrid-third-party-bzip3-source.tar.gz -C bzip3-src .
 
       - name: Upload baseline glibc release archive
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: crushgrid-linux-x86_64-gnu
           path: crushgrid-linux-x86_64-gnu.tar.gz
           if-no-files-found: error
 
       - name: Upload bundled libbzip3 corresponding source
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: crushgrid-third-party-bzip3-source
           path: crushgrid-third-party-bzip3-source.tar.gz
@@ -250,7 +250,7 @@ jobs:
 
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -270,12 +270,21 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$RUNNER_OS_NAME" = "macOS" ]; then
-            if [ -f "$(xcode-select -p)/usr/lib/libclang.dylib" ]; then
-              echo "LIBCLANG_PATH=$(xcode-select -p)/usr/lib" >> "$GITHUB_ENV"
-            else
-              brew install llvm
-              echo "LIBCLANG_PATH=$(brew --prefix llvm)/lib" >> "$GITHUB_ENV"
+            DEV_DIR="$(xcode-select -p 2>/dev/null || true)"
+            CANDS=()
+            if [ -n "$DEV_DIR" ]; then
+              CANDS+=("${DEV_DIR}/Toolchains/XcodeDefault.xctoolchain/usr/lib" "${DEV_DIR}/usr/lib")
             fi
+            CANDS+=("/Library/Developer/CommandLineTools/usr/lib")
+            for cand in "${CANDS[@]}"; do
+              if [ -f "${cand}/libclang.dylib" ]; then
+                echo "Using preinstalled libclang from ${cand}"
+                echo "LIBCLANG_PATH=${cand}" >> "$GITHUB_ENV"
+                exit 0
+              fi
+            done
+            brew install llvm
+            echo "LIBCLANG_PATH=$(brew --prefix llvm)/lib" >> "$GITHUB_ENV"
           elif [ "$RUNNER_OS_NAME" = "Windows" ]; then
             if [ ! -f "C:/Program Files/LLVM/bin/libclang.dll" ]; then
               choco install -y llvm
@@ -314,7 +323,7 @@ jobs:
           echo "PKG_FILE=$pkg_file" >> "$GITHUB_ENV"
 
       - name: Upload packaged desktop archive
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}
           path: ${{ env.PKG_FILE }}
@@ -324,12 +333,12 @@ jobs:
     needs: [build-linux-musl]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Download static musl archives
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: crushgrid-linux-*-musl
           path: dist-musl
@@ -363,9 +372,20 @@ jobs:
           done
           ls -lh dist-packages/
 
-      - name: Smoke-test .deb (Debian 13), .rpm (Fedora 42), and .apk (Alpine 3.21)
+      - name: Smoke-test .deb (Debian 13), .rpm (Fedora 42), and .apk (Alpine 3.21) in parallel
         run: |
           set -euo pipefail
+          SMOKE_LOGS="$(mktemp -d)"
+          PIDS=()
+          cleanup_smoke() {
+            if [ "${#PIDS[@]}" -gt 0 ]; then
+              kill "${PIDS[@]}" 2>/dev/null || true
+              wait "${PIDS[@]}" 2>/dev/null || true
+            fi
+            rm -rf "$SMOKE_LOGS"
+          }
+          trap cleanup_smoke EXIT
+          SMOKE_SCRIPT="${SMOKE_LOGS}/cg-smoke.sh"
           printf '%s\n' \
             '#!/bin/sh' \
             'set -eu' \
@@ -387,38 +407,60 @@ jobs:
             'test "$h1" = "$h2"' \
             'test "$h3" = "$h4"' \
             'echo "ROUNDTRIP_OK sha256=${h1}"' \
-            > /tmp/cg-smoke.sh
-          chmod +x /tmp/cg-smoke.sh
+            > "$SMOKE_SCRIPT"
+          chmod +x "$SMOKE_SCRIPT"
 
-          docker run --rm -v "$PWD/dist-packages:/pkg:ro" -v /tmp/cg-smoke.sh:/smoke.sh:ro debian:13-slim sh -euc '
+          docker run --rm -v "$PWD/dist-packages:/pkg:ro" -v "${SMOKE_SCRIPT}:/smoke.sh:ro" debian:13-slim sh -euc '
             deb_list="$(dpkg-deb -c /pkg/crushgrid_*_amd64.deb)"
             printf "%s\n" "$deb_list" | grep -q "/usr/share/doc/crushgrid/THIRD_PARTY_NOTICES.md"
             printf "%s\n" "$deb_list" | grep -q "/usr/share/doc/crushgrid/LICENSES/LGPL-3.0.txt"
-            apt-get update -qq
+            apt-get update -qq -o Acquire::Languages=none
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends /pkg/crushgrid_*_amd64.deb
             /smoke.sh
-          '
+          ' >"${SMOKE_LOGS}/debian.log" 2>&1 &
+          PID_DEB=$!
+          PIDS+=("$PID_DEB")
 
-          docker run --rm -v "$PWD/dist-packages:/pkg:ro" -v /tmp/cg-smoke.sh:/smoke.sh:ro fedora:42 sh -euc '
+          docker run --rm -v "$PWD/dist-packages:/pkg:ro" -v "${SMOKE_SCRIPT}:/smoke.sh:ro" fedora:42 sh -euc '
             rpm_list="$(rpm -qlp /pkg/crushgrid-*.x86_64.rpm)"
             printf "%s\n" "$rpm_list" | grep -q "/usr/share/doc/crushgrid/THIRD_PARTY_NOTICES.md"
             printf "%s\n" "$rpm_list" | grep -q "/usr/share/doc/crushgrid/LICENSES/LGPL-3.0.txt"
-            dnf install -y --disablerepo="*" /pkg/crushgrid-*.x86_64.rpm
+            dnf install -y --disablerepo="*" --setopt=install_weak_deps=False --setopt=tsflags=nodocs -q /pkg/crushgrid-*.x86_64.rpm
             test -f /usr/share/doc/crushgrid/THIRD_PARTY_NOTICES.md
             /smoke.sh
-          '
+          ' >"${SMOKE_LOGS}/fedora.log" 2>&1 &
+          PID_FED=$!
+          PIDS+=("$PID_FED")
 
-          docker run --rm -v "$PWD/dist-packages:/pkg:ro" -v /tmp/cg-smoke.sh:/smoke.sh:ro alpine:3.21 sh -euc '
+          docker run --rm -v "$PWD/dist-packages:/pkg:ro" -v "${SMOKE_SCRIPT}:/smoke.sh:ro" alpine:3.21 sh -euc '
             apk add --no-cache file
             apk add --allow-untrusted /pkg/crushgrid_*_x86_64.apk
             file /usr/bin/crushgrid | grep -qiE "static(ally|-pie)? linked"
             test -f /usr/share/doc/crushgrid/THIRD_PARTY_NOTICES.md
             test -f /usr/share/doc/crushgrid/LICENSES/LGPL-3.0.txt
             /smoke.sh
-          '
+          ' >"${SMOKE_LOGS}/alpine.log" 2>&1 &
+          PID_ALP=$!
+          PIDS+=("$PID_ALP")
+
+          FAILED=0
+          for entry in "debian-13:${PID_DEB}:${SMOKE_LOGS}/debian.log" "fedora-42:${PID_FED}:${SMOKE_LOGS}/fedora.log" "alpine-3.21:${PID_ALP}:${SMOKE_LOGS}/alpine.log"; do
+            IFS=':' read -r label pid log_file <<< "$entry"
+            rc=0
+            wait "$pid" || rc=$?
+            echo "=== Smoke test: ${label} (exit ${rc}) ==="
+            if [ -f "$log_file" ]; then
+              cat "$log_file"
+            fi
+            if [ "$rc" -ne 0 ]; then
+              FAILED=1
+            fi
+          done
+          PIDS=()
+          exit "$FAILED"
 
       - name: Upload native Linux packages (.deb, .rpm, .apk)
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: crushgrid-linux-packages
           path: |
@@ -436,11 +478,11 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: crushgrid-*
           merge-multiple: true
@@ -475,7 +517,7 @@ jobs:
           cat SHA256SUMS.txt
 
       - name: Upload SHA256SUMS.txt artifact for downstream registry sync jobs
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-checksums
           path: SHA256SUMS.txt
@@ -522,12 +564,12 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Download static musl archives
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: crushgrid-linux-*-musl
           path: dist-musl
@@ -628,6 +670,7 @@ jobs:
           ignore-unfixed: true
           exit-code: '1'
           hide-progress: true
+          cache-dir: '${{ runner.temp }}/trivy-cache'
 
       - name: Scan staged linux/arm64 OCI digest with Trivy BEFORE promoting tags (CRITICAL gate)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -642,6 +685,9 @@ jobs:
           ignore-unfixed: true
           exit-code: '1'
           hide-progress: true
+          cache-dir: '${{ runner.temp }}/trivy-cache'
+          cache: 'false'
+          skip-setup-trivy: 'true'
 
       - name: Attest SLSA build provenance for staged OCI index digest BEFORE promoting tags
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
@@ -685,12 +731,12 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Download release SHA256SUMS.txt
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-checksums
 
@@ -812,12 +858,12 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Download release SHA256SUMS.txt
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-checksums
 
@@ -956,7 +1002,7 @@ jobs:
 
       - name: Checkout repository
         if: steps.check-crates.outputs.configured == 'true'
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -969,7 +1015,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
+          sudo apt-get update -qq -o Acquire::Languages=none
           sudo apt-get install -y -qq --no-install-recommends libclang-dev
 
       - name: Publish crushgrid to crates.io

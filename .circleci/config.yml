@@ -38,6 +38,8 @@ jobs:
       CARGO_HOME: /tmp/cg-musl-cargo
       CARGO_TARGET_DIR: /tmp/cg-musl-target
       CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
       LIBCLANG_PATH: /usr/lib
     steps:
       - run:
@@ -59,8 +61,8 @@ jobs:
 
       - restore_cache:
           keys:
-            - crushgrid-musl-target-v4-{{ checksum "/tmp/rustc-version.txt" }}-{{ checksum "Cargo.lock" }}
-            - crushgrid-musl-target-v4-{{ checksum "/tmp/rustc-version.txt" }}-
+            - crushgrid-musl-target-v5-{{ checksum "/tmp/rustc-version.txt" }}-{{ checksum "Cargo.lock" }}
+            - crushgrid-musl-target-v5-{{ checksum "/tmp/rustc-version.txt" }}-
 
       - run:
           name: Build static x86_64-unknown-linux-musl CLI & package .deb / .rpm / .apk (nFPM v2.49.0)
@@ -130,7 +132,7 @@ jobs:
             - /tmp/cg-musl-cargo/registry/cache
 
       - save_cache:
-          key: crushgrid-musl-target-v4-{{ checksum "/tmp/rustc-version.txt" }}-{{ checksum "Cargo.lock" }}
+          key: crushgrid-musl-target-v5-{{ checksum "/tmp/rustc-version.txt" }}-{{ checksum "Cargo.lock" }}
           paths:
             - /tmp/cg-musl-target
 
@@ -149,11 +151,11 @@ jobs:
     resource_class: small
     steps:
       - run:
-          name: Install workspace prerequisites (ca-certificates, tar, gzip)
+          name: Install workspace prerequisites (ca-certificates)
           shell: /bin/sh -eu
           command: |
-            apt-get update -qq
-            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates tar gzip
+            apt-get update -qq -o Acquire::Languages=none
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates
       - attach_workspace:
           at: /tmp/workspace
       - run:
@@ -174,11 +176,11 @@ jobs:
     resource_class: small
     steps:
       - run:
-          name: Install workspace prerequisites (ca-certificates, tar, gzip)
+          name: Install workspace prerequisites (ca-certificates)
           shell: /bin/sh -eu
           command: |
-            apt-get update -qq
-            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates tar gzip
+            apt-get update -qq -o Acquire::Languages=none
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates
       - attach_workspace:
           at: /tmp/workspace
       - run:
@@ -203,7 +205,7 @@ jobs:
           name: Install workspace prerequisites (ca-certificates, tar, gzip)
           shell: /bin/sh -eu
           command: |
-            dnf install -y tar gzip ca-certificates
+            dnf install -y --setopt=install_weak_deps=False --setopt=tsflags=nodocs -q tar gzip ca-certificates
       - attach_workspace:
           at: /tmp/workspace
       - run:
@@ -214,7 +216,7 @@ jobs:
             rpm_list="$(rpm -qlp ./crushgrid-*.x86_64.rpm)"
             printf '%s\n' "$rpm_list" | grep -q '/usr/share/doc/crushgrid/THIRD_PARTY_NOTICES.md'
             printf '%s\n' "$rpm_list" | grep -q '/usr/share/doc/crushgrid/LICENSES/LGPL-3.0.txt'
-            dnf install -y --disablerepo='*' ./crushgrid-*.x86_64.rpm
+            dnf install -y --disablerepo='*' --setopt=install_weak_deps=False --setopt=tsflags=nodocs -q ./crushgrid-*.x86_64.rpm
             test -f /usr/share/doc/crushgrid/THIRD_PARTY_NOTICES.md
       - smoke-test-roundtrip
 
@@ -227,7 +229,7 @@ jobs:
           name: Install workspace prerequisites (ca-certificates, tar, gzip)
           shell: /bin/sh -eu
           command: |
-            dnf install -y tar gzip ca-certificates
+            dnf install -y --setopt=install_weak_deps=False --setopt=tsflags=nodocs -q tar gzip ca-certificates
       - attach_workspace:
           at: /tmp/workspace
       - run:
@@ -238,7 +240,7 @@ jobs:
             rpm_list="$(rpm -qlp ./crushgrid-*.x86_64.rpm)"
             printf '%s\n' "$rpm_list" | grep -q '/usr/share/doc/crushgrid/THIRD_PARTY_NOTICES.md'
             printf '%s\n' "$rpm_list" | grep -q '/usr/share/doc/crushgrid/LICENSES/LGPL-3.0.txt'
-            dnf install -y --disablerepo='*' ./crushgrid-*.x86_64.rpm
+            dnf install -y --disablerepo='*' --setopt=install_weak_deps=False --setopt=tsflags=nodocs -q ./crushgrid-*.x86_64.rpm
             test -f /usr/share/doc/crushgrid/THIRD_PARTY_NOTICES.md
       - smoke-test-roundtrip
 

@@ -10771,3 +10771,377 @@ fn test_v120_hardening_regressions() {
         );
     }
 }
+
+#[test]
+fn ci_cd_and_lockstep_contract_regressions() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let read_rel = |rel: &str| {
+        fs::read_to_string(root.join(rel))
+            .unwrap()
+            .replace("\r\n", "\n")
+    };
+
+    fn indent_of(line: &str) -> usize {
+        line.len() - line.trim_start().len()
+    }
+
+    fn extract_job(yaml: &str, job_id: &str) -> String {
+        let lines: Vec<&str> = yaml.lines().collect();
+        let header = format!("  {job_id}:");
+        let start = lines
+            .iter()
+            .position(|&l| l == header)
+            .unwrap_or_else(|| panic!("Missing job '{job_id}'"));
+        let mut end = lines.len();
+        for (idx, line) in lines.iter().enumerate().skip(start + 1) {
+            let is_sibling_job = line.starts_with("  ")
+                && !line.starts_with("   ")
+                && line.trim_end().ends_with(':');
+            let is_top_level = !line.starts_with(' ') && !line.is_empty() && !line.starts_with('#');
+            if is_sibling_job || is_top_level {
+                end = idx;
+                break;
+            }
+        }
+        let body = lines[start + 1..end].join("\n");
+        assert!(body.len() > 50, "Job '{job_id}' body unexpectedly empty");
+        body
+    }
+
+    fn extract_on_header(yaml: &str) -> String {
+        let lines: Vec<&str> = yaml.lines().collect();
+        let start = lines
+            .iter()
+            .position(|&l| l == "on:")
+            .expect("Workflow must contain top-level on: block");
+        let mut end = lines.len();
+        for (idx, line) in lines.iter().enumerate().skip(start + 1) {
+            if !line.starts_with(' ') && !line.is_empty() && !line.starts_with('#') {
+                end = idx;
+                break;
+            }
+        }
+        lines[start + 1..end].join("\n")
+    }
+
+    fn extract_steps_using(section: &str, action_prefix: &str) -> Vec<String> {
+        let lines: Vec<&str> = section.lines().collect();
+        let mut steps = Vec::new();
+        for (idx, line) in lines.iter().enumerate() {
+            let trimmed = line.trim();
+            let Some(rest) = trimmed
+                .strip_prefix("- uses:")
+                .or_else(|| trimmed.strip_prefix("uses:"))
+            else {
+                continue;
+            };
+            let action_ref = rest
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .trim_matches(|c| c == '\'' || c == '"');
+            if !action_ref.starts_with(action_prefix) {
+                continue;
+            }
+            let ind = indent_of(line);
+            let step_indent = if trimmed.starts_with("- uses:") {
+                ind
+            } else {
+                ind.saturating_sub(2)
+            };
+            let mut end = lines.len();
+            for (j, next) in lines.iter().enumerate().skip(idx + 1) {
+                let nt = next.trim();
+                if nt.is_empty() || nt.starts_with('#') {
+                    continue;
+                }
+                if indent_of(next) <= step_indent {
+                    end = j;
+                    break;
+                }
+            }
+            steps.push(lines[idx..end].join("\n"));
+        }
+        steps
+    }
+
+    let wf_dir = root.join(".github/workflows");
+    let mut workflows: Vec<std::path::PathBuf> = fs::read_dir(&wf_dir)
+        .unwrap()
+        .filter_map(|e| e.ok().map(|entry| entry.path()))
+        .filter(|p| matches!(p.extension().and_then(|s| s.to_str()), Some("yml" | "yaml")))
+        .collect();
+    workflows.sort();
+    assert!(
+        workflows.len() >= 3,
+        "Expected at least ci.yml, security.yml, release.yml"
+    );
+
+    for wf_path in &workflows {
+        let wf = wf_path.file_name().unwrap().to_string_lossy();
+        let text = fs::read_to_string(wf_path).unwrap().replace("\r\n", "\n");
+        assert!(
+            text.contains("permissions:\n  contents: read"),
+            "{wf} must declare least-privilege top-level permissions"
+        );
+        assert!(
+            !text.contains("write-all"),
+            "{wf} must never grant write-all permissions"
+        );
+        assert!(
+            text.lines().any(|l| l == "concurrency:"),
+            "{wf} must declare a concurrency block"
+        );
+
+        let lines: Vec<&str> = text.lines().collect();
+        let mut in_run_block = false;
+        let mut run_indent = 0usize;
+
+        for (idx, line) in lines.iter().enumerate() {
+            let trimmed = line.trim();
+            let ind = indent_of(line);
+
+            if in_run_block {
+                if !trimmed.is_empty() && ind <= run_indent {
+                    in_run_block = false;
+                } else {
+                    assert!(
+                        !line.contains("${{ github.event.")
+                            && !line.contains("${{ github.head_ref"),
+                        "{wf}:{} must not interpolate untrusted GitHub context directly inside run:",
+                        idx + 1
+                    );
+                }
+            }
+
+            if !in_run_block {
+                if let Some(rest) = trimmed
+                    .strip_prefix("- run:")
+                    .or_else(|| trimmed.strip_prefix("run:"))
+                {
+                    let rhs = rest.trim();
+                    if rhs.starts_with('|') || rhs.starts_with('>') {
+                        in_run_block = true;
+                        run_indent = if trimmed.starts_with("- run:") {
+                            ind + 2
+                        } else {
+                            ind
+                        };
+                    } else {
+                        assert!(
+                            !rhs.contains("${{ github.event.")
+                                && !rhs.contains("${{ github.head_ref"),
+                            "{wf}:{} must not interpolate untrusted GitHub context directly inside run:",
+                            idx + 1
+                        );
+                    }
+                }
+
+                if let Some(rest) = trimmed
+                    .strip_prefix("- uses:")
+                    .or_else(|| trimmed.strip_prefix("uses:"))
+                {
+                    let action_ref = rest
+                        .split_whitespace()
+                        .next()
+                        .unwrap_or("")
+                        .trim_matches(|c| c == '\'' || c == '"');
+                    let sha = action_ref.rsplit_once('@').map(|(_, s)| s).unwrap_or("");
+                    assert!(
+                        sha.len() == 40
+                            && sha
+                                .bytes()
+                                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+                        "{wf}:{} must pin action to a 40-char lowercase commit SHA: {action_ref}",
+                        idx + 1
+                    );
+                    if action_ref.starts_with("actions/checkout@") {
+                        let step_indent = if trimmed.starts_with("- uses:") {
+                            ind
+                        } else {
+                            ind.saturating_sub(2)
+                        };
+                        let mut found = false;
+                        for next in lines.iter().skip(idx + 1) {
+                            let nt = next.trim();
+                            if nt.is_empty() || nt.starts_with('#') {
+                                continue;
+                            }
+                            if indent_of(next) <= step_indent {
+                                break;
+                            }
+                            if nt == "persist-credentials: false"
+                                || nt.starts_with("persist-credentials: false ")
+                            {
+                                found = true;
+                                break;
+                            }
+                        }
+                        assert!(
+                            found,
+                            "{wf}:{} actions/checkout must set persist-credentials: false within its own step",
+                            idx + 1
+                        );
+                    }
+                }
+
+                if trimmed.starts_with("if:") || trimmed.starts_with("- if:") {
+                    let if_col = if trimmed.starts_with("- if:") {
+                        ind + 2
+                    } else {
+                        ind
+                    };
+                    let mut expr = String::from(trimmed);
+                    for next in lines.iter().skip(idx + 1) {
+                        let nt = next.trim();
+                        if nt.is_empty() || nt.starts_with('#') {
+                            continue;
+                        }
+                        if indent_of(next) <= if_col {
+                            break;
+                        }
+                        expr.push('\n');
+                        expr.push_str(nt);
+                    }
+                    assert!(
+                        !expr.contains("secrets."),
+                        "{wf}:{} must never reference secrets.* inside if:",
+                        idx + 1
+                    );
+                }
+            }
+
+            let lower = trimmed.to_ascii_lowercase();
+            assert!(
+                !lower.contains("python3")
+                    && !lower.contains("pip install")
+                    && !lower.contains("actions/setup-python"),
+                "{wf}:{} must not depend on Python tooling",
+                idx + 1
+            );
+        }
+    }
+
+    let ci = read_rel(".github/workflows/ci.yml");
+    let ci_on = extract_on_header(&ci);
+    assert!(
+        !ci_on.lines().any(|l| l.trim().starts_with("tags:")),
+        "ci.yml must not trigger on release tags"
+    );
+    assert!(
+        ci.contains("CARGO_PROFILE_DEV_DEBUG: line-tables-only")
+            && ci.contains("Toolchains/XcodeDefault.xctoolchain/usr/lib")
+            && ci.contains("/Library/Developer/CommandLineTools/usr/lib"),
+        "ci.yml must use line-tables-only dev debug info and probe Xcode/CLT libclang before brew"
+    );
+
+    let rel = read_rel(".github/workflows/release.yml");
+    assert!(
+        extract_job(&rel, "preflight").contains("Cargo.toml"),
+        "release.yml must enforce preflight SemVer check"
+    );
+    let oci = extract_job(&rel, "publish-oci");
+    assert!(
+        oci.lines().any(|l| l.trim() == "needs: [release]")
+            && !oci.contains("--skip-db-update")
+            && !oci.contains("TRIVY_SKIP_DB_UPDATE")
+            && !oci.contains("offline-scan"),
+        "publish-oci must depend strictly on release and keep live Trivy DB updates"
+    );
+    let attest_pos = oci
+        .find("actions/attest-build-provenance@")
+        .expect("publish-oci must invoke actions/attest-build-provenance");
+    let promote_pos = oci
+        .find("docker buildx imagetools create")
+        .expect("publish-oci must promote tags via docker buildx imagetools create");
+    assert!(
+        attest_pos < promote_pos
+            && oci[attest_pos..promote_pos]
+                .contains("subject-digest: ${{ steps.stage-oci.outputs.digest }}"),
+        "publish-oci must attest the staged OCI index digest BEFORE promoting tags"
+    );
+    let trivy_steps = extract_steps_using(&oci, "aquasecurity/trivy-action@");
+    assert_eq!(
+        trivy_steps.len(),
+        2,
+        "publish-oci must run exactly two Trivy image scans (amd64 + arm64)"
+    );
+    assert!(
+        trivy_steps[0].contains("steps.digests.outputs.amd64")
+            && trivy_steps[1].contains("steps.digests.outputs.arm64"),
+        "publish-oci Trivy scans must cover both amd64 and arm64 digests"
+    );
+    for step in &trivy_steps {
+        assert!(
+            step.contains("exit-code: '1'")
+                && step.contains("severity: 'CRITICAL'")
+                && step.contains("cache-dir: '${{ runner.temp }}/trivy-cache'"),
+            "Each OCI Trivy scan must enforce exit-code: '1', CRITICAL severity, and shared cache-dir"
+        );
+    }
+    assert!(
+        !trivy_steps[0].contains("skip-setup-trivy: 'true'")
+            && !trivy_steps[0].contains("cache: 'false'")
+            && trivy_steps[1].contains("cache: 'false'")
+            && trivy_steps[1].contains("skip-setup-trivy: 'true'"),
+        "Trivy Scan 1 must set up Trivy & DB cache; Scan 2 must reuse both"
+    );
+
+    for job_id in ["build-linux-musl", "build-linux-gnu", "build-desktop"] {
+        let section = extract_job(&rel, job_id);
+        assert!(
+            section.contains("cargo build --locked --release"),
+            "{job_id} must run cargo build --locked --release"
+        );
+        assert!(
+            !section.contains("CARGO_PROFILE_RELEASE_LTO")
+                && !section.contains("CARGO_PROFILE_RELEASE_CODEGEN_UNITS"),
+            "{job_id} must preserve full Cargo.toml LTO for shipped release binaries"
+        );
+    }
+    assert!(
+        extract_job(&rel, "build-desktop").contains("Toolchains/XcodeDefault.xctoolchain/usr/lib"),
+        "build-desktop must probe XcodeDefault.xctoolchain libclang before brew"
+    );
+
+    let cci = read_rel(".circleci/config.yml");
+    for image in [
+        "rust:1-alpine3.22",
+        "debian:13-slim",
+        "ubuntu:24.04",
+        "fedora:42",
+        "rockylinux:9",
+        "alpine:3.21",
+    ] {
+        assert!(cci.contains(image), "CircleCI must include {image}");
+    }
+    assert!(
+        cci.contains("CARGO_PROFILE_RELEASE_LTO: thin")
+            && cci.contains("CARGO_PROFILE_RELEASE_CODEGEN_UNITS: \"16\"")
+            && cci.contains("sha256sum -c -"),
+        "CircleCI must use thin-LTO codegen-units=16 for packaging smoke builds and verify nFPM SHA-256"
+    );
+
+    // Lockstep version parity across package manifests, Dockerfiles, flake, badge, and CHANGELOG.
+    let ver = env!("CARGO_PKG_VERSION");
+    assert!(
+        read_rel("Dockerfile").contains(&format!("ARG VERSION=\"{ver}\"")),
+        "Dockerfile VERSION drift"
+    );
+    assert!(
+        read_rel("packaging/Dockerfile.oci").contains(&format!("ARG VERSION=\"{ver}\"")),
+        "packaging/Dockerfile.oci VERSION drift"
+    );
+    assert!(
+        read_rel("flake.nix").contains(&format!("version = \"{ver}\";")),
+        "flake.nix version drift"
+    );
+    assert!(
+        read_rel("assets/badges/version.svg").contains(ver),
+        "assets/badges/version.svg version drift"
+    );
+    assert!(
+        read_rel("CHANGELOG.md").contains(&format!("## [{ver}] - ")),
+        "CHANGELOG.md missing section for {ver}"
+    );
+}
