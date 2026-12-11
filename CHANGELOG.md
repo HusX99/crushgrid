@@ -2,6 +2,11 @@
 
 All notable changes to `crushgrid` (formerly `squiz-archive`) follow Semantic Versioning (`MAJOR.MINOR.PATCH`).
 
+## [1.2.6] - 2026-12-11
+
+### Added
+- Added standards-compliant `agentskills.io` AI Agent Skill (`skills/crushgrid/SKILL.md`, Apache-2.0 `skills/crushgrid/LICENSE`), concise one-command install section in `README.md` (`npx skills add HusX99/crushgrid` + `skills.sh` registry link), and automated skill contract tests.
+
 ## [1.2.5] - 2026-12-11
 
 ### Fixed

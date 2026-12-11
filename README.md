@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/HusX99/crushgrid/releases"><img src="assets/badges/version.svg" alt="version: 1.2.5" /></a>
+  <a href="https://github.com/HusX99/crushgrid/releases"><img src="assets/badges/version.svg" alt="version: 1.2.6" /></a>
   <a href="docs/ALGORITHMS.md"><img src="assets/badges/codecs.svg" alt="codecs: 6 + auto-slab" /></a>
   <a href="docs/ARCHITECTURE.md"><img src="assets/badges/crypto.svg" alt="crypto: BLAKE3 + AES-GCM" /></a>
   <a href="#install"><img src="assets/badges/binary.svg" alt="binary: bundled codecs" /></a>
@@ -170,6 +170,18 @@ RUSTFLAGS="-C target-cpu=x86-64-v3 -C target-feature=+aes,+pclmulqdq" cargo buil
 # Run Rust test suite
 cargo test
 ```
+
+---
+
+## AI Agent Skill
+
+Install the CrushGrid skill for Claude Code, Cursor, Codex, Copilot, or Antigravity:
+
+```bash
+npx skills add HusX99/crushgrid
+```
+
+[View on skills.sh](https://skills.sh/husx99/crushgrid/crushgrid) &nbsp;&bull;&nbsp; [Skill Source](skills/crushgrid/SKILL.md) &nbsp;&bull;&nbsp; Full ecosystem skill: `npx skills add HusX99/vibe-slayer`
 
 ---
 

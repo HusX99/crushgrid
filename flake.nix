@@ -23,7 +23,7 @@
         {
           crushgrid = pkgs.rustPlatform.buildRustPackage {
             pname = "crushgrid";
-            version = "1.2.5";
+            version = "1.2.6";
             src = ./.;
 
             cargoLock = {

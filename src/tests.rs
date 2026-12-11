@@ -11144,4 +11144,127 @@ fn ci_cd_and_lockstep_contract_regressions() {
         read_rel("CHANGELOG.md").contains(&format!("## [{ver}] - ")),
         "CHANGELOG.md missing section for {ver}"
     );
+
+    // Agent Skill (agentskills.io), live clap CLI flag parity, and README one-command install contract.
+    let skill_md = read_rel("skills/crushgrid/SKILL.md");
+    assert!(
+        skill_md.starts_with("---\n"),
+        "skills/crushgrid/SKILL.md must begin with YAML frontmatter"
+    );
+    let fm_end = skill_md[4..]
+        .find("\n---\n")
+        .expect("skills/crushgrid/SKILL.md must close YAML frontmatter");
+    let header = &skill_md[4..4 + fm_end];
+    assert!(
+        header.lines().any(|l| l == "name: crushgrid")
+            && header.lines().any(|l| l == "license: Apache-2.0"),
+        "skills/crushgrid/SKILL.md must declare name: crushgrid and license: Apache-2.0"
+    );
+    let header_lines: Vec<&str> = header.lines().collect();
+    let desc_idx = header_lines
+        .iter()
+        .position(|l| l.starts_with("description:"))
+        .expect("skills/crushgrid/SKILL.md must declare description");
+    let mut desc_parts: Vec<&str> = Vec::new();
+    let desc_first = header_lines[desc_idx]
+        .strip_prefix("description:")
+        .unwrap()
+        .trim();
+    if !desc_first.is_empty() && desc_first != ">-" && desc_first != ">" && desc_first != "|" {
+        desc_parts.push(desc_first);
+    }
+    for next in header_lines.iter().skip(desc_idx + 1) {
+        if next.starts_with("  ") {
+            desc_parts.push(next.trim());
+        } else {
+            break;
+        }
+    }
+    let desc_text = desc_parts.join(" ");
+    assert!(
+        (40..=1024).contains(&desc_text.chars().count()),
+        "skills/crushgrid/SKILL.md description length {} out of bounds (40..=1024)",
+        desc_text.chars().count()
+    );
+    let compat_val = header_lines
+        .iter()
+        .find_map(|l| l.strip_prefix("compatibility:"))
+        .map(str::trim)
+        .expect("skills/crushgrid/SKILL.md must declare compatibility");
+    assert!(
+        !compat_val.is_empty() && compat_val.chars().count() <= 500,
+        "skills/crushgrid/SKILL.md compatibility must be 1..=500 chars"
+    );
+    assert!(
+        skill_md.lines().count() <= 220,
+        "skills/crushgrid/SKILL.md must stay concise"
+    );
+
+    let cli_cmd = <crate::Cli as clap::CommandFactory>::command();
+    let mut in_bash = false;
+    let mut verified_cmds = 0usize;
+    for line in skill_md.lines() {
+        let trimmed = line.trim();
+        if trimmed == "```bash" {
+            in_bash = true;
+            continue;
+        }
+        if in_bash && trimmed == "```" {
+            in_bash = false;
+            continue;
+        }
+        if !in_bash || trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let tokens: Vec<&str> = trimmed.split_whitespace().collect();
+        for tok in &tokens {
+            assert!(
+                *tok != "--token" && !tok.starts_with("--token="),
+                "skills/crushgrid/SKILL.md must pass cluster token via CRUSHGRID_TOKEN env var, not --token argv"
+            );
+        }
+        if tokens.first() == Some(&"crushgrid")
+            && let Some(&sub) = tokens.get(1)
+            && !sub.starts_with('-')
+        {
+            let subcmd = cli_cmd
+                .find_subcommand(sub)
+                .unwrap_or_else(|| panic!("Unknown crushgrid subcommand '{sub}' in SKILL.md"));
+            verified_cmds += 1;
+            let valid_longs: std::collections::HashSet<String> = subcmd
+                .get_arguments()
+                .filter_map(|a| a.get_long().map(|l| format!("--{l}")))
+                .collect();
+            for tok in tokens.iter().skip(2) {
+                if let Some(long_flag) = tok.strip_prefix("--") {
+                    let flag_name = format!("--{}", long_flag.split('=').next().unwrap_or(""));
+                    if flag_name == "--help" || flag_name == "--version" {
+                        continue;
+                    }
+                    assert!(
+                        valid_longs.contains(&flag_name),
+                        "Unknown flag '{flag_name}' for 'crushgrid {sub}' in SKILL.md"
+                    );
+                }
+            }
+        }
+    }
+    assert!(
+        verified_cmds >= 7,
+        "Expected >= 7 verified crushgrid CLI invocations in SKILL.md, got {verified_cmds}"
+    );
+
+    let skill_lic = read_rel("skills/crushgrid/LICENSE");
+    assert!(
+        skill_lic.contains("Apache License") && skill_lic.contains("Version 2.0"),
+        "skills/crushgrid/LICENSE must contain Apache License 2.0 text"
+    );
+    let readme = read_rel("README.md");
+    assert!(
+        readme.contains("## AI Agent Skill")
+            && readme.contains("npx skills add HusX99/crushgrid")
+            && readme.contains("https://skills.sh/husx99/crushgrid/crushgrid")
+            && readme.contains("(skills/crushgrid/SKILL.md)"),
+        "README.md must expose concise AI Agent Skill one-command install and skills.sh link"
+    );
 }
