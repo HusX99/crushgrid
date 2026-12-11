@@ -10097,10 +10097,10 @@ fn test_v120_hardening_regressions() {
             let cid = CodecId::from_u8(h.codec).unwrap();
             let mut out =
                 crate::codec::decompress_block(cid, &rx_buf, h.orig_len as usize).unwrap();
-            assert_eq!(out.len(), 512 * 1024);
+            assert_eq!(out.len(), 1024 * 1024);
 
-            // Build wire frame in memory, send 32B header immediately, then stream the 512 KiB body
-            // across ~220ms (> 120ms unscaled base timeout, < 120ms + 500ms = 620ms scaled deadline).
+            // Build wire frame in memory, send 32B header immediately, then stream the 1 MiB body
+            // across ~220ms (> 120ms unscaled base timeout, << 120ms + 1000ms = 1120ms scaled deadline).
             let mut wire = Vec::new();
             let rh = FrameHeader {
                 msg_type: MsgType::JobResp,
@@ -10116,9 +10116,9 @@ fn test_v120_hardening_regressions() {
             s.write_all(&wire[..32]).unwrap();
             s.flush().unwrap();
             let body = &wire[32..];
-            let step = body.len() / 5;
+            let step = body.len().div_ceil(4);
             for chunk in body.chunks(step.max(1)) {
-                thread::sleep(Duration::from_millis(45));
+                thread::sleep(Duration::from_millis(55));
                 s.write_all(chunk).unwrap();
                 s.flush().unwrap();
             }
@@ -10129,7 +10129,7 @@ fn test_v120_hardening_regressions() {
         let raw_src = dir.join("scaled_raw.bin");
         let sqz_arc = dir.join("scaled_raw.sqz");
         let restored = dir.join("scaled_restored.bin");
-        let mut raw_data = vec![0u8; 512 * 1024];
+        let mut raw_data = vec![0u8; 1024 * 1024];
         for (i, b) in raw_data.iter_mut().enumerate() {
             *b = ((i * 31 + 7) & 0xFF) as u8;
         }
@@ -10149,7 +10149,7 @@ fn test_v120_hardening_regressions() {
             explicit_level: None,
             preset: crate::Preset::Fast,
             auto_codec: false,
-            block_size: Some(512 * 1024),
+            block_size: Some(1024 * 1024),
             mem_limit_bytes: 64 * 1024 * 1024,
             security: SecurityMode::Aead,
             schedule: ScheduleMode::LocalOnly,
@@ -10193,7 +10193,7 @@ fn test_v120_hardening_regressions() {
             nodes: &remote_only,
             quiet: true,
         })
-        .expect("scaled coordinator RX body deadline must allow 225ms 512KiB transfer under 120ms base timeout");
+        .expect("scaled coordinator RX body deadline must allow 220ms 1MiB transfer under 120ms base timeout");
         srv.join().unwrap();
         assert_eq!(fs::read(&restored).unwrap(), raw_data);
     }

@@ -4,6 +4,9 @@ All notable changes to `crushgrid` (formerly `squiz-archive`) follow Semantic Ve
 
 ## [1.2.5] - 2026-12-11
 
+### Fixed
+- Eliminated macOS VM scheduler-jitter flakiness in `test_v120_hardening_regressions` scaled RX body deadline test by using a 1 MiB payload (1120ms scaled deadline vs 120ms base timeout across 4 × 55ms chunks).
+
 ### Changed
 - Eliminated redundant `brew install llvm` (~40s per run) on macOS CI and release runners by probing Xcode's preinstalled `XcodeDefault.xctoolchain/usr/lib/libclang.dylib` and Command Line Tools paths first.
 - Accelerated GitHub Actions and CircleCI builds without weakening shipped binaries or security: upgraded GitHub Actions to Node 24 native pinned releases, added `CARGO_PROFILE_DEV_DEBUG: line-tables-only` in `ci.yml`, raised thin-LTO `codegen-units` to `16` for release validation and CircleCI packaging smoke tests (preserving full LTO on shipped GitHub Release binaries), parallelized Debian 13 / Fedora 42 / Alpine 3.21 release smoke containers, shared the Trivy DB cache (`skip-setup-trivy` + `cache: 'false'` on the second OCI arch scan), and trimmed redundant apt/dnf metadata overhead.
