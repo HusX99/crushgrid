@@ -182,7 +182,7 @@ Install the modular CrushGrid skills (`crushgrid`, `crushgrid-cluster`) for Clau
 npx skills add "HusX99/crushgrid"
 ```
 
-[View on skills.sh](https://skills.sh/husx99/crushgrid/crushgrid) &nbsp;&bull;&nbsp; [Skills Source](skills/crushgrid/SKILL.md) &nbsp;&bull;&nbsp; Full ecosystem router: `npx skills add "HusX99/vibe-slayer"`
+[View on skills.sh](https://skills.sh/husx99/crushgrid/crushgrid) &nbsp;&bull;&nbsp; [Skills Source](skills/crushgrid/SKILL.md) &nbsp;&bull;&nbsp; Full ecosystem router: `npx skills add "HusX99/VibeSlayer"`
 
 ---
 
