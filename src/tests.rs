@@ -11145,126 +11145,307 @@ fn ci_cd_and_lockstep_contract_regressions() {
         "CHANGELOG.md missing section for {ver}"
     );
 
-    // Agent Skill (agentskills.io), live clap CLI flag parity, and README one-command install contract.
-    let skill_md = read_rel("skills/crushgrid/SKILL.md");
-    assert!(
-        skill_md.starts_with("---\n"),
-        "skills/crushgrid/SKILL.md must begin with YAML frontmatter"
-    );
-    let fm_end = skill_md[4..]
-        .find("\n---\n")
-        .expect("skills/crushgrid/SKILL.md must close YAML frontmatter");
-    let header = &skill_md[4..4 + fm_end];
-    assert!(
-        header.lines().any(|l| l == "name: crushgrid")
-            && header.lines().any(|l| l == "license: Apache-2.0"),
-        "skills/crushgrid/SKILL.md must declare name: crushgrid and license: Apache-2.0"
-    );
-    let header_lines: Vec<&str> = header.lines().collect();
-    let desc_idx = header_lines
-        .iter()
-        .position(|l| l.starts_with("description:"))
-        .expect("skills/crushgrid/SKILL.md must declare description");
-    let mut desc_parts: Vec<&str> = Vec::new();
-    let desc_first = header_lines[desc_idx]
-        .strip_prefix("description:")
-        .unwrap()
-        .trim();
-    if !desc_first.is_empty() && desc_first != ">-" && desc_first != ">" && desc_first != "|" {
-        desc_parts.push(desc_first);
-    }
-    for next in header_lines.iter().skip(desc_idx + 1) {
-        if next.starts_with("  ") {
-            desc_parts.push(next.trim());
-        } else {
-            break;
-        }
-    }
-    let desc_text = desc_parts.join(" ");
-    assert!(
-        (40..=1024).contains(&desc_text.chars().count()),
-        "skills/crushgrid/SKILL.md description length {} out of bounds (40..=1024)",
-        desc_text.chars().count()
-    );
-    let compat_val = header_lines
-        .iter()
-        .find_map(|l| l.strip_prefix("compatibility:"))
-        .map(str::trim)
-        .expect("skills/crushgrid/SKILL.md must declare compatibility");
-    assert!(
-        !compat_val.is_empty() && compat_val.chars().count() <= 500,
-        "skills/crushgrid/SKILL.md compatibility must be 1..=500 chars"
-    );
-    assert!(
-        skill_md.lines().count() <= 220,
-        "skills/crushgrid/SKILL.md must stay concise"
+    // Modular Agent Skills (agentskills.io), live clap CLI flag parity, and README one-command install contract.
+    let expected_skills = ["crushgrid", "crushgrid-cluster"];
+    let skills_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("skills");
+    let mut actual_skills: Vec<String> = fs::read_dir(&skills_root)
+        .expect("read skills/ directory")
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    actual_skills.sort();
+    let mut expected_sorted: Vec<String> = expected_skills.iter().map(|s| s.to_string()).collect();
+    expected_sorted.sort();
+    assert_eq!(
+        actual_skills, expected_sorted,
+        "Modular skills directory set drift under skills/"
     );
 
-    let cli_cmd = <crate::Cli as clap::CommandFactory>::command();
-    let mut in_bash = false;
     let mut verified_cmds = 0usize;
-    for line in skill_md.lines() {
-        let trimmed = line.trim();
-        if trimmed == "```bash" {
-            in_bash = true;
-            continue;
+    let split_shell_words = |line: &str| -> Vec<String> {
+        let mut out = Vec::new();
+        let mut cur = String::new();
+        let mut quote: Option<char> = None;
+        for ch in line.chars() {
+            if let Some(q) = quote {
+                if ch == q {
+                    quote = None;
+                } else {
+                    cur.push(ch);
+                }
+            } else if ch == '"' || ch == '\'' {
+                quote = Some(ch);
+            } else if ch.is_whitespace() {
+                if !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+            } else {
+                cur.push(ch);
+            }
         }
-        if in_bash && trimmed == "```" {
-            in_bash = false;
-            continue;
+        if !cur.is_empty() {
+            out.push(cur);
         }
-        if !in_bash || trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
+        out
+    };
+
+    for skill_name in expected_skills {
+        let skill_dir = skills_root.join(skill_name);
+        let canon_skill_dir = fs::canonicalize(&skill_dir).expect("canonicalize skill_dir");
+        let skill_rel = format!("skills/{skill_name}/SKILL.md");
+        let skill_md = read_rel(&skill_rel);
+        assert!(
+            skill_md.starts_with("---\n"),
+            "{skill_rel} must begin with YAML frontmatter"
+        );
+        let fm_end = skill_md[4..]
+            .find("\n---\n")
+            .unwrap_or_else(|| panic!("{skill_rel} must close YAML frontmatter"));
+        let header = &skill_md[4..4 + fm_end];
+        let expected_name_line = format!("name: {skill_name}");
+        assert!(
+            header.lines().any(|l| l == expected_name_line)
+                && header.lines().any(|l| l == "license: Apache-2.0"),
+            "{skill_rel} must declare '{expected_name_line}' and 'license: Apache-2.0'"
+        );
+        let header_lines: Vec<&str> = header.lines().collect();
+        let desc_idx = header_lines
+            .iter()
+            .position(|l| l.starts_with("description:"))
+            .unwrap_or_else(|| panic!("{skill_rel} must declare description"));
+        let mut desc_parts: Vec<&str> = Vec::new();
+        let desc_first = header_lines[desc_idx]
+            .strip_prefix("description:")
+            .unwrap()
+            .trim();
+        if !desc_first.is_empty() && desc_first != ">-" && desc_first != ">" && desc_first != "|" {
+            desc_parts.push(desc_first);
         }
-        let tokens: Vec<&str> = trimmed.split_whitespace().collect();
-        for tok in &tokens {
-            assert!(
-                *tok != "--token" && !tok.starts_with("--token="),
-                "skills/crushgrid/SKILL.md must pass cluster token via CRUSHGRID_TOKEN env var, not --token argv"
-            );
+        for next in header_lines.iter().skip(desc_idx + 1) {
+            if next.starts_with("  ") {
+                desc_parts.push(next.trim());
+            } else {
+                break;
+            }
         }
-        if tokens.first() == Some(&"crushgrid")
-            && let Some(&sub) = tokens.get(1)
-            && !sub.starts_with('-')
-        {
-            let subcmd = cli_cmd
-                .find_subcommand(sub)
-                .unwrap_or_else(|| panic!("Unknown crushgrid subcommand '{sub}' in SKILL.md"));
-            verified_cmds += 1;
-            let valid_longs: std::collections::HashSet<String> = subcmd
-                .get_arguments()
-                .filter_map(|a| a.get_long().map(|l| format!("--{l}")))
-                .collect();
-            for tok in tokens.iter().skip(2) {
-                if let Some(long_flag) = tok.strip_prefix("--") {
-                    let flag_name = format!("--{}", long_flag.split('=').next().unwrap_or(""));
-                    if flag_name == "--help" || flag_name == "--version" {
+        let desc_text = desc_parts.join(" ");
+        assert!(
+            (40..=1024).contains(&desc_text.chars().count()),
+            "{skill_rel} description length {} out of bounds (40..=1024)",
+            desc_text.chars().count()
+        );
+        let compat_val = header_lines
+            .iter()
+            .find_map(|l| l.strip_prefix("compatibility:"))
+            .map(str::trim)
+            .unwrap_or_else(|| panic!("{skill_rel} must declare compatibility"));
+        assert!(
+            !compat_val.is_empty() && compat_val.chars().count() <= 500,
+            "{skill_rel} compatibility must be 1..=500 chars"
+        );
+        assert!(
+            skill_md.lines().count() <= 140,
+            "{skill_rel} must stay modular and concise (<= 140 lines)"
+        );
+
+        let skill_lic = read_rel(&format!("skills/{skill_name}/LICENSE"));
+        assert!(
+            skill_lic.contains("Apache License") && skill_lic.contains("Version 2.0"),
+            "skills/{skill_name}/LICENSE must contain Apache License 2.0 text"
+        );
+
+        let mut md_rels = vec![skill_rel.clone()];
+        let refs_dir = skill_dir.join("references");
+        if refs_dir.is_dir() {
+            for ent in fs::read_dir(&refs_dir).expect("read skill references/") {
+                let ent = ent.expect("read references entry");
+                let fname = ent.file_name().to_string_lossy().into_owned();
+                if fname.ends_with(".md") {
+                    md_rels.push(format!("skills/{skill_name}/references/{fname}"));
+                }
+            }
+        }
+
+        for md_rel in md_rels {
+            let content = read_rel(&md_rel);
+            let mut fence_open: Option<(char, usize)> = None;
+            let mut in_bash = false;
+            let mut bash_buf = String::new();
+            let mut bash_blocks: Vec<String> = Vec::new();
+            for (idx, line) in content.lines().enumerate() {
+                let trimmed = line.trim();
+                if let Some((fch, flen)) = fence_open {
+                    if trimmed.chars().all(|c| c == fch) && trimmed.len() >= flen {
+                        if in_bash {
+                            bash_blocks.push(std::mem::take(&mut bash_buf));
+                        }
+                        fence_open = None;
+                        in_bash = false;
                         continue;
                     }
+                    if in_bash {
+                        bash_buf.push_str(line);
+                        bash_buf.push('\n');
+                    }
+                } else if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+                    let fch = trimmed.chars().next().unwrap();
+                    let flen = trimmed.chars().take_while(|&c| c == fch).count();
+                    let info = trimmed[flen..].trim();
+                    if fch == '`' && info.contains('`') {
+                        continue;
+                    }
+                    let lang = info.split_whitespace().next().unwrap_or("");
                     assert!(
-                        valid_longs.contains(&flag_name),
-                        "Unknown flag '{flag_name}' for 'crushgrid {sub}' in SKILL.md"
+                        !lang.is_empty()
+                            && lang
+                                .chars()
+                                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '+' | '-')),
+                        "{md_rel}:{} opening fenced code block must declare a valid language",
+                        idx + 1
                     );
+                    fence_open = Some((fch, flen));
+                    in_bash = lang == "bash";
+                    bash_buf.clear();
+                }
+            }
+            assert!(
+                fence_open.is_none(),
+                "{md_rel} has an unclosed fenced code block"
+            );
+
+            for block in bash_blocks {
+                let joined = block.replace("\\\n", " ");
+                for raw_line in joined.lines() {
+                    let trimmed = raw_line.trim();
+                    if trimmed.is_empty() || trimmed.starts_with('#') {
+                        continue;
+                    }
+                    let tokens = split_shell_words(trimmed);
+                    for tok in &tokens {
+                        assert!(
+                            tok != "--token" && !tok.starts_with("--token="),
+                            "{md_rel} must pass cluster token via CRUSHGRID_TOKEN env var, not --token argv"
+                        );
+                    }
+                    if tokens.first().map(String::as_str) == Some("crushgrid")
+                        && let Some(second) = tokens.get(1)
+                        && !second.starts_with('-')
+                    {
+                        let parsed = <crate::Cli as clap::Parser>::try_parse_from(&tokens)
+                            .unwrap_or_else(|e| {
+                                panic!("Invalid crushgrid CLI invocation in {md_rel}: '{trimmed}' -> {e}")
+                            });
+                        verified_cmds += 1;
+                        match &parsed.command {
+                            crate::Commands::Pack { preset, codec, .. }
+                            | crate::Commands::Bench { preset, codec, .. } => {
+                                crate::codec::Preset::from_str(preset).unwrap_or_else(|e| {
+                                    panic!("Invalid --preset '{preset}' in {md_rel}: {e}")
+                                });
+                                if let Some(c) = codec {
+                                    if c != "auto" {
+                                        crate::codec::CodecId::from_name(c).unwrap_or_else(|e| {
+                                            panic!("Invalid --codec '{c}' in {md_rel}: {e}")
+                                        });
+                                    }
+                                }
+                            }
+                            crate::Commands::Compress {
+                                preset,
+                                codec,
+                                format,
+                                ..
+                            } => {
+                                crate::codec::Preset::from_str(preset).unwrap_or_else(|e| {
+                                    panic!("Invalid --preset '{preset}' in {md_rel}: {e}")
+                                });
+                                if let Some(c) = codec {
+                                    if c != "auto" {
+                                        crate::codec::CodecId::from_name(c).unwrap_or_else(|e| {
+                                            panic!("Invalid --codec '{c}' in {md_rel}: {e}")
+                                        });
+                                    }
+                                }
+                                assert!(
+                                    matches!(format.as_str(), "auto" | "zst" | "sqz" | "hsq"),
+                                    "Invalid --format '{format}' in {md_rel}"
+                                );
+                            }
+                            crate::Commands::Init { security, .. } => {
+                                crate::protocol::SecurityMode::from_str(security).unwrap_or_else(
+                                    |e| panic!("Invalid --security '{security}' in {md_rel}: {e}"),
+                                );
+                            }
+                            crate::Commands::Probe { security, .. }
+                            | crate::Commands::NetBench { security, .. } => {
+                                if let Some(sec) = security {
+                                    crate::protocol::SecurityMode::from_str(sec).unwrap_or_else(
+                                        |e| panic!("Invalid --security '{sec}' in {md_rel}: {e}"),
+                                    );
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+
+            // Verify all local Markdown links stay self-contained inside the canonical skill directory
+            let md_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join(&md_rel)
+                .parent()
+                .expect("md parent")
+                .to_path_buf();
+            let mut rest = content.as_str();
+            while let Some(pos) = rest.find("](") {
+                rest = &rest[pos + 2..];
+                if let Some(end) = rest.find(')') {
+                    let target = rest[..end].split('#').next().unwrap_or("").trim();
+                    if !target.is_empty()
+                        && !target.starts_with("http://")
+                        && !target.starts_with("https://")
+                        && !target.starts_with("mailto:")
+                    {
+                        assert!(
+                            !Path::new(target)
+                                .components()
+                                .any(|c| matches!(c, std::path::Component::ParentDir)),
+                            "{md_rel} must stay self-contained without parent '..' segments (got '{target}')"
+                        );
+                        let resolved = md_dir.join(target);
+                        assert!(
+                            resolved.exists(),
+                            "{md_rel} has broken local link '{target}'"
+                        );
+                        let canon_resolved =
+                            fs::canonicalize(&resolved).expect("canonicalize link target");
+                        assert!(
+                            canon_resolved.starts_with(&canon_skill_dir),
+                            "{md_rel} link '{target}' escapes standalone skill directory"
+                        );
+                    }
+                    rest = &rest[end + 1..];
+                } else {
+                    break;
                 }
             }
         }
     }
     assert!(
-        verified_cmds >= 7,
-        "Expected >= 7 verified crushgrid CLI invocations in SKILL.md, got {verified_cmds}"
+        verified_cmds >= 9,
+        "Expected >= 9 verified crushgrid CLI invocations across modular skills, got {verified_cmds}"
     );
 
-    let skill_lic = read_rel("skills/crushgrid/LICENSE");
-    assert!(
-        skill_lic.contains("Apache License") && skill_lic.contains("Version 2.0"),
-        "skills/crushgrid/LICENSE must contain Apache License 2.0 text"
-    );
     let readme = read_rel("README.md");
     assert!(
         readme.contains("## AI Agent Skill")
-            && readme.contains("npx skills add HusX99/crushgrid")
+            && (readme.contains("npx skills add HusX99/crushgrid")
+                || readme.contains("npx skills add \"HusX99/crushgrid\""))
+            && readme.contains("`crushgrid`")
+            && readme.contains("`crushgrid-cluster`")
             && readme.contains("https://skills.sh/husx99/crushgrid/crushgrid")
             && readme.contains("(skills/crushgrid/SKILL.md)"),
-        "README.md must expose concise AI Agent Skill one-command install and skills.sh link"
+        "README.md must expose concise modular AI Agent Skill one-command install and skills.sh link"
     );
 }

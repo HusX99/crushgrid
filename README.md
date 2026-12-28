@@ -175,13 +175,14 @@ cargo test
 
 ## AI Agent Skill
 
-Install the CrushGrid skill for Claude Code, Cursor, Codex, Copilot, or Antigravity:
+Install the modular CrushGrid skills (`crushgrid`, `crushgrid-cluster`) for Claude Code, Cursor, Codex, Copilot, or Antigravity:
 
 ```bash
-npx skills add HusX99/crushgrid
+# Install all modular skills (or pick one with --skill "crushgrid-cluster")
+npx skills add "HusX99/crushgrid"
 ```
 
-[View on skills.sh](https://skills.sh/husx99/crushgrid/crushgrid) &nbsp;&bull;&nbsp; [Skill Source](skills/crushgrid/SKILL.md) &nbsp;&bull;&nbsp; Full ecosystem skill: `npx skills add HusX99/vibe-slayer`
+[View on skills.sh](https://skills.sh/husx99/crushgrid/crushgrid) &nbsp;&bull;&nbsp; [Skills Source](skills/crushgrid/SKILL.md) &nbsp;&bull;&nbsp; Full ecosystem router: `npx skills add "HusX99/vibe-slayer"`
 
 ---
 
