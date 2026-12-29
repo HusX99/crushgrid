@@ -27,15 +27,13 @@ reviews:
       instructions: "Verify POSIX/bash quoting, strict error handling (set -euo pipefail), safe temp/config path handling, and idempotent tuning behavior."
     - path: ".github/workflows/**/*.yml"
       instructions: "Verify Rust clippy -D warnings, cargo test checks, shellcheck validation, release matrix correctness, least-privilege workflow permissions, no secrets.* inside if expressions, verified action tags, Trivy/SBOM/Cosign/SLSA attestation integrity, and zero Python dependencies."
-    - path: ".circleci/**"
-      instructions: "Verify multi-distro container matrix parity (Debian, Ubuntu, Fedora, Rocky, Alpine), static musl binary verification, LGPL-3.0 notice checks in both /usr/share/doc and /usr/share/licenses, and zero Python dependencies."
     - path: "packaging/**"
       instructions: "Verify MIT + LGPL-3.0-only (bundled libbzip3) license compliance, accurate SHA-256 checksums, valid nFPM/Homebrew/Scoop/AUR/OCI manifests, non-root runtime permissions in Dockerfile.oci, and preserved /usr/share/licenses/crushgrid notices."
     - path: "Dockerfile"
       instructions: "Verify multi-stage Alpine musl static build with host-dyn/target-static RUSTC_WRAPPER for libbzip3-sys bindgen, gcr.io/distroless/static-debian12:nonroot runtime, non-root USER, OCI labels, and full LGPL-3.0 notices under /usr/share/licenses/crushgrid."
-    - path: "deny.toml"
+    - path: ".github/deny.toml"
       instructions: "Verify valid cargo-deny v2 schema, strict crates.io-only sources, no wildcard dependencies, and explicit LGPL-3.0-only / GPL-3.0-only allowance documented for statically bundled bzip3 / libbzip3-sys."
-    - path: "renovate.json"
+    - path: ".github/renovate.json"
       instructions: "Verify valid Renovate JSON schema, osvVulnerabilityAlerts enabled, Monday weekly schedule, and grouped packageRules for Cargo, GitHub Actions, and Linux/distroless Docker base images."
   tools:
     clippy:

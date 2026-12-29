@@ -40,7 +40,7 @@
       "groupSlug": "github-actions"
     },
     {
-      "description": "Group Linux distro & distroless base Docker images (Dockerfile, GitHub Actions, CircleCI)",
+      "description": "Group Linux distro & distroless base Docker images (Dockerfile, GitHub Actions)",
       "matchDatasources": [
         "docker"
       ],

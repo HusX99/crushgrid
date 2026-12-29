@@ -1,23 +1,15 @@
-# Exclude VCS, build artifacts, website, docs, CI metadata, and local archives from Docker context
+# Exclude VCS, build artifacts, docs, CI metadata, and local archives from Docker context
 .git
 .gitignore
 .gitattributes
 .github
-.circleci
 .coderabbit.yaml
-.nojekyll
 target
-site
 docs
 assets
 scripts
-index.html
+skills
 CHANGELOG.md
-cluster.conf.example
-flake.nix
-renovate.json
-deny.toml
-.gitleaks.toml
 *.sqz
 *.zst
 *.tar.gz

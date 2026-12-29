@@ -3,25 +3,25 @@
 class Crushgrid < Formula
   desc "Distributed multi-node compression and archival CLI with BLAKE3 dedup and AES-256-GCM"
   homepage "https://github.com/HusX99/crushgrid"
-  version "1.2.0"
+  version "1.2.7"
   license all_of: ["MIT", "LGPL-3.0-only"]
 
   on_macos do
     on_arm do
       url "https://github.com/HusX99/crushgrid/releases/download/v#{version}/crushgrid-macos-arm64.tar.gz"
-      sha256 "227ab6d3c040238b119af1524057d52206909b242829946c05bf04a89424b567"
+      sha256 "REPLACE_WITH_SHA256_FROM_RELEASE_SHA256SUMS"
     end
   end
 
   on_linux do
     on_intel do
       url "https://github.com/HusX99/crushgrid/releases/download/v#{version}/crushgrid-linux-x86_64-musl.tar.gz"
-      sha256 "1d1c226e2a9efeaf2821116d585291ff454cc2ccfef77ef1d3190d9f462d8dcd"
+      sha256 "REPLACE_WITH_SHA256_FROM_RELEASE_SHA256SUMS"
     end
 
     on_arm do
       url "https://github.com/HusX99/crushgrid/releases/download/v#{version}/crushgrid-linux-arm64-musl.tar.gz"
-      sha256 "b370070fd01873bee13f8fa349f18b53c426c6c501a6e5c3f467d61f913d949f"
+      sha256 "REPLACE_WITH_SHA256_FROM_RELEASE_SHA256SUMS"
     end
   end
 

@@ -19,7 +19,7 @@ CrushGrid ships prebuilt, zero-runtime-dependency static `musl` Linux binaries (
 
 ## LGPL-3.0 Compliance Requirement
 
-CrushGrid statically links `bzip3` / `libbzip3-sys` (`LGPL-3.0-only`) alongside MIT/BSD/Apache-2.0 codecs (`libzstd`, `liblzma`, `blake3`, etc.). **Every** binary package (`.deb`, `.rpm`, `.apk`, `.tar.gz`, `.zip`, AUR, Homebrew, Scoop, Nix) **must** include:
+CrushGrid statically links `bzip3` / `libbzip3-sys` (`LGPL-3.0-only`) alongside MIT/BSD/Apache-2.0 codecs (`libzstd`, `liblzma`, `blake3`, etc.). **Every** binary package (`.deb`, `.rpm`, `.apk`, `.tar.gz`, `.zip`, AUR, Homebrew, Scoop) **must** include:
 
 - `LICENSE` (CrushGrid MIT license)
 - `THIRD_PARTY_NOTICES.md` (relocation/relinking instructions & corresponding-source offer)
@@ -34,7 +34,7 @@ Every GitHub Release also publishes `crushgrid-third-party-bzip3-source.tar.gz` 
 ### Debian 13 (Trixie) / Debian 12 / Ubuntu 24.04 (`.deb`)
 
 ```bash
-VERSION=1.2.6
+VERSION=1.2.7
 curl -fsSLO "https://github.com/HusX99/crushgrid/releases/download/v${VERSION}/crushgrid_${VERSION}_amd64.deb"
 curl -fsSLO "https://github.com/HusX99/crushgrid/releases/download/v${VERSION}/SHA256SUMS.txt"
 sha256sum -c --ignore-missing SHA256SUMS.txt
@@ -44,7 +44,7 @@ sudo apt-get install -y "./crushgrid_${VERSION}_amd64.deb"
 ### Fedora 42 / Rocky Linux 9 / RHEL 9 (`.rpm`)
 
 ```bash
-VERSION=1.2.6
+VERSION=1.2.7
 curl -fsSLO "https://github.com/HusX99/crushgrid/releases/download/v${VERSION}/crushgrid-${VERSION}-1.x86_64.rpm"
 curl -fsSLO "https://github.com/HusX99/crushgrid/releases/download/v${VERSION}/SHA256SUMS.txt"
 sha256sum -c --ignore-missing SHA256SUMS.txt
@@ -54,7 +54,7 @@ sudo dnf install -y "./crushgrid-${VERSION}-1.x86_64.rpm"
 ### Alpine Linux 3.21+ (`.apk`)
 
 ```bash
-VERSION=1.2.6
+VERSION=1.2.7
 curl -fsSLO "https://github.com/HusX99/crushgrid/releases/download/v${VERSION}/crushgrid_${VERSION}_x86_64.apk"
 curl -fsSLO "https://github.com/HusX99/crushgrid/releases/download/v${VERSION}/SHA256SUMS.txt"
 sha256sum -c --ignore-missing SHA256SUMS.txt
@@ -67,16 +67,6 @@ apk add --allow-untrusted "./crushgrid_${VERSION}_x86_64.apk"
 
 ```bash
 cargo binstall crushgrid
-```
-
-### Nix / NixOS (Flake)
-
-Install directly from the root `flake.nix` across Linux and macOS:
-
-```bash
-nix profile install github:HusX99/crushgrid
-# Or run ephemerally:
-nix run github:HusX99/crushgrid -- --version
 ```
 
 ### Arch Linux (AUR)
@@ -143,7 +133,7 @@ docker run --rm \
 # 2. Package with pinned nFPM v2.49.0
 mkdir -p /tmp/cg-dist
 for pkg in deb rpm apk; do
-  VERSION=1.2.6 ARCH=amd64 \
+  VERSION=1.2.7 ARCH=amd64 \
     CRUSHGRID_BIN=/tmp/cg-musl-target/x86_64-unknown-linux-musl/release/crushgrid \
     nfpm package -f packaging/nfpm.yaml -p "$pkg" -t /tmp/cg-dist/
 done

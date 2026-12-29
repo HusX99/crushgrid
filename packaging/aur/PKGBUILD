@@ -1,7 +1,7 @@
 # Maintainer: HusX <95679389+HusX99@users.noreply.github.com>
 # Sync checksums from GitHub Releases SHA256SUMS.txt (or run `updpkgsums`) before pushing to AUR.
 pkgname=crushgrid-bin
-pkgver=1.2.0
+pkgver=1.2.7
 pkgrel=1
 pkgdesc="Distributed multi-node compression and archival CLI (Zstd, Bzip3, PPMd, LZMA2+BCJ, LZ4) with BLAKE3 dedup and AES-256-GCM"
 arch=('x86_64' 'aarch64')
@@ -14,8 +14,8 @@ options=('!strip' '!debug')
 source_x86_64=("${pkgname}-${pkgver}-x86_64.tar.gz::${url}/releases/download/v${pkgver}/crushgrid-linux-x86_64-musl.tar.gz")
 source_aarch64=("${pkgname}-${pkgver}-aarch64.tar.gz::${url}/releases/download/v${pkgver}/crushgrid-linux-arm64-musl.tar.gz")
 # Populated from https://github.com/HusX99/crushgrid/releases/download/v${pkgver}/SHA256SUMS.txt
-sha256sums_x86_64=('1d1c226e2a9efeaf2821116d585291ff454cc2ccfef77ef1d3190d9f462d8dcd')
-sha256sums_aarch64=('b370070fd01873bee13f8fa349f18b53c426c6c501a6e5c3f467d61f913d949f')
+sha256sums_x86_64=('REPLACE_WITH_SHA256_FROM_RELEASE_SHA256SUMS')
+sha256sums_aarch64=('REPLACE_WITH_SHA256_FROM_RELEASE_SHA256SUMS')
 
 package() {
   install -Dm755 "${srcdir}/crushgrid" "${pkgdir}/usr/bin/crushgrid"

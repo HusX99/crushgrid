@@ -10502,15 +10502,13 @@ fn test_v120_hardening_regressions() {
             "release.yml must fix Windows artifact name, Debian 13 smoke, --locked flags, and SHA256SUMS.txt"
         );
         let ci_yml = fs::read_to_string(".github/workflows/ci.yml").unwrap();
-        let cci_yml = fs::read_to_string(".circleci/config.yml").unwrap();
         assert!(
             ci_yml.contains("macos-15")
                 && ci_yml.contains("windows-2025")
-                && cci_yml.contains("debian:13-slim")
                 && ci_yml.contains("ParseFile")
                 && ci_yml.contains("PSScriptAnalyzer")
                 && ci_yml.contains("cargo clippy --locked --all-targets -- -D warnings"),
-            "CI must include macos-15, windows-2025, debian:13-slim (CircleCI), PowerShell parser/PSScriptAnalyzer checks, and --locked clippy"
+            "CI must include macos-15, windows-2025, PowerShell parser/PSScriptAnalyzer checks, and --locked clippy"
         );
 
         // 8. CodeRabbit pass polish regressions:
@@ -11104,25 +11102,21 @@ fn ci_cd_and_lockstep_contract_regressions() {
         "build-desktop must probe XcodeDefault.xctoolchain libclang before brew"
     );
 
-    let cci = read_rel(".circleci/config.yml");
-    for image in [
-        "rust:1-alpine3.22",
-        "debian:13-slim",
-        "ubuntu:24.04",
-        "fedora:42",
-        "rockylinux:9",
-        "alpine:3.21",
-    ] {
-        assert!(cci.contains(image), "CircleCI must include {image}");
-    }
     assert!(
-        cci.contains("CARGO_PROFILE_RELEASE_LTO: thin")
-            && cci.contains("CARGO_PROFILE_RELEASE_CODEGEN_UNITS: \"16\"")
-            && cci.contains("sha256sum -c -"),
-        "CircleCI must use thin-LTO codegen-units=16 for packaging smoke builds and verify nFPM SHA-256"
+        !Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(".circleci")
+            .exists(),
+        ".circleci directory must remain removed (single-provider GitHub Actions CI)"
     );
+    for job_id in ["lint-and-test", "macos-check", "windows-check"] {
+        let job = extract_job(&ci, job_id);
+        assert!(
+            job.contains("CARGO_INCREMENTAL: \"0\"") && job.contains("timeout-minutes:"),
+            "ci.yml job {job_id} must set CARGO_INCREMENTAL=0 and timeout-minutes"
+        );
+    }
 
-    // Lockstep version parity across package manifests, Dockerfiles, flake, badge, and CHANGELOG.
+    // Lockstep version parity across package manifests, Dockerfiles, badge, and CHANGELOG.
     let ver = env!("CARGO_PKG_VERSION");
     assert!(
         read_rel("Dockerfile").contains(&format!("ARG VERSION=\"{ver}\"")),
@@ -11132,9 +11126,69 @@ fn ci_cd_and_lockstep_contract_regressions() {
         read_rel("packaging/Dockerfile.oci").contains(&format!("ARG VERSION=\"{ver}\"")),
         "packaging/Dockerfile.oci VERSION drift"
     );
+    for removed in [
+        "flake.nix",
+        "cluster.conf.example",
+        "deny.toml",
+        "renovate.json",
+    ] {
+        assert!(
+            !Path::new(env!("CARGO_MANIFEST_DIR")).join(removed).exists(),
+            "{removed} must remain removed from repository root"
+        );
+    }
+    for kept in [".github/deny.toml", ".github/renovate.json"] {
+        assert!(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join(kept).exists(),
+            "{kept} must exist"
+        );
+    }
     assert!(
-        read_rel("flake.nix").contains(&format!("version = \"{ver}\";")),
-        "flake.nix version drift"
+        read_rel(".github/workflows/security.yml")
+            .contains("arguments: --locked --config .github/deny.toml"),
+        "security.yml must pass --locked --config .github/deny.toml to cargo-deny-action"
+    );
+    let sec = read_rel(".github/workflows/security.yml");
+    assert!(
+        sec.contains("Enforce HIGH,CRITICAL gate from single-pass SARIF")
+            && sec.contains("defaultConfiguration.level"),
+        "security.yml must enforce HIGH,CRITICAL Trivy SARIF gate with error-level fallback"
+    );
+    assert!(
+        !read_rel(".github/renovate.json").contains("CircleCI"),
+        ".github/renovate.json must not contain stale CircleCI references"
+    );
+    for job_id in [
+        "preflight",
+        "validate",
+        "build-linux-musl",
+        "build-linux-gnu",
+        "build-desktop",
+        "package-linux",
+        "release",
+        "publish-oci",
+        "sync-taps",
+        "publish-aur",
+        "publish-winget",
+        "publish-crates",
+    ] {
+        assert!(
+            extract_job(&rel, job_id).contains("timeout-minutes:"),
+            "release.yml job {job_id} must set timeout-minutes"
+        );
+    }
+    assert!(
+        read_rel("packaging/homebrew/crushgrid.rb").contains(&format!("version \"{ver}\"")),
+        "packaging/homebrew/crushgrid.rb version drift"
+    );
+    assert!(
+        read_rel("packaging/scoop/crushgrid.json").contains(&format!("\"version\": \"{ver}\""))
+            && read_rel("packaging/scoop/crushgrid.json").contains(&format!("/v{ver}/")),
+        "packaging/scoop/crushgrid.json version drift"
+    );
+    assert!(
+        read_rel("packaging/aur/PKGBUILD").contains(&format!("pkgver={ver}")),
+        "packaging/aur/PKGBUILD version drift"
     );
     assert!(
         read_rel("assets/badges/version.svg").contains(ver),
@@ -11343,12 +11397,12 @@ fn ci_cd_and_lockstep_contract_regressions() {
                                 crate::codec::Preset::from_str(preset).unwrap_or_else(|e| {
                                     panic!("Invalid --preset '{preset}' in {md_rel}: {e}")
                                 });
-                                if let Some(c) = codec {
-                                    if c != "auto" {
-                                        crate::codec::CodecId::from_name(c).unwrap_or_else(|e| {
-                                            panic!("Invalid --codec '{c}' in {md_rel}: {e}")
-                                        });
-                                    }
+                                if let Some(c) = codec
+                                    && c != "auto"
+                                {
+                                    crate::codec::CodecId::from_name(c).unwrap_or_else(|e| {
+                                        panic!("Invalid --codec '{c}' in {md_rel}: {e}")
+                                    });
                                 }
                             }
                             crate::Commands::Compress {
@@ -11360,12 +11414,12 @@ fn ci_cd_and_lockstep_contract_regressions() {
                                 crate::codec::Preset::from_str(preset).unwrap_or_else(|e| {
                                     panic!("Invalid --preset '{preset}' in {md_rel}: {e}")
                                 });
-                                if let Some(c) = codec {
-                                    if c != "auto" {
-                                        crate::codec::CodecId::from_name(c).unwrap_or_else(|e| {
-                                            panic!("Invalid --codec '{c}' in {md_rel}: {e}")
-                                        });
-                                    }
+                                if let Some(c) = codec
+                                    && c != "auto"
+                                {
+                                    crate::codec::CodecId::from_name(c).unwrap_or_else(|e| {
+                                        panic!("Invalid --codec '{c}' in {md_rel}: {e}")
+                                    });
                                 }
                                 assert!(
                                     matches!(format.as_str(), "auto" | "zst" | "sqz" | "hsq"),

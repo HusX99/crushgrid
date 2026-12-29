@@ -19,6 +19,7 @@ jobs:
   trivy-fs:
     name: Trivy Filesystem Scan
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       security-events: write
@@ -46,7 +47,7 @@ jobs:
           sarif_file: 'trivy-fs.sarif'
           category: 'trivy-fs'
 
-      - name: Enforce CRITICAL gate from single-pass SARIF
+      - name: Enforce HIGH,CRITICAL gate from single-pass SARIF
         shell: bash
         run: |
           set -euo pipefail
@@ -60,18 +61,26 @@ jobs:
                 (.results // [])[] |
                 (.ruleId // "") as $rid |
                 (.message.text // "") as $msg |
-                ($rules[$rid].properties // {}) as $rprops |
+                ($rules[$rid] // {}) as $rule |
+                ($rule.properties // {}) as $rprops |
                 (.properties // {}) as $props |
-                (([($rprops.tags // [])[], ($props.tags // [])[]] | map(tostring | ascii_upcase)) | index("CRITICAL") != null) as $has_crit_tag |
-                ((($props.severity // $rprops.severity // "") | tostring | ascii_upcase) == "CRITICAL") as $has_crit_sev |
-                ($msg | test("(^|\r?\n)Severity:[ \t]*CRITICAL\\b"; "i")) as $has_crit_msg |
-                select($has_crit_tag or $has_crit_sev or $has_crit_msg) |
-                "  - \($rid) (cvss=\($props["security-severity"] // $rprops["security-severity"] // "n/a")): \((($msg | split("\n"))[0]) // "(no message)")"
+                ([($rprops.tags // [])[], ($props.tags // [])[]] | map(tostring | ascii_upcase)) as $tags |
+                (($props.severity // $rprops.severity // "") | tostring | ascii_upcase) as $sev |
+                ((.level // $rule.defaultConfiguration.level // "") | tostring | ascii_downcase) as $level |
+                (
+                  if ($tags | index("CRITICAL") != null) or ($sev == "CRITICAL") or ($msg | test("(^|\r?\n)Severity:[ \t]*CRITICAL\\b"; "i")) then "CRITICAL"
+                  elif ($tags | index("HIGH") != null) or ($sev == "HIGH") or ($msg | test("(^|\r?\n)Severity:[ \t]*HIGH\\b"; "i")) then "HIGH"
+                  elif ($level == "error") then "HIGH/CRITICAL"
+                  else ""
+                  end
+                ) as $matched |
+                select($matched != "") |
+                "  - [\($matched)] \($rid) (cvss=\($props["security-severity"] // $rprops["security-severity"] // "n/a")): \((($msg | split("\n"))[0]) // "(no message)")"
               ] |
               if length > 0 then
-                ("ERROR: Trivy found CRITICAL issue(s):\n" + join("\n") + "\n" | halt_error(1))
+                ("ERROR: Trivy found HIGH/CRITICAL issue(s):\n" + join("\n") + "\n" | halt_error(1))
               else
-                "Trivy single-pass CRITICAL gate passed (0 CRITICAL findings)."
+                "Trivy single-pass HIGH,CRITICAL gate passed (0 HIGH/CRITICAL findings)."
               end
             end
           ' trivy-fs.sarif
@@ -79,6 +88,7 @@ jobs:
   gitleaks:
     name: Gitleaks Secret Scan
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -122,6 +132,7 @@ jobs:
   rust-supply-chain:
     name: Rust Supply Chain (cargo-deny)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -130,5 +141,6 @@ jobs:
       - name: Run cargo-deny (advisories, bans, licenses, sources)
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
         with:
+          arguments: --locked --config .github/deny.toml
           command: check
           command-arguments: advisories bans licenses sources

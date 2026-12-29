@@ -16,7 +16,9 @@ concurrency:
 jobs:
   lint-and-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
+      CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -28,16 +30,25 @@ jobs:
         with:
           components: clippy, rustfmt
 
+      - name: Check Rust formatting
+        run: cargo fmt --all -- --check
+
+      - name: Validate Linux tuning script
+        run: |
+          bash -n scripts/tune-linux.sh
+          shellcheck scripts/tune-linux.sh
+
       - name: Cache Rust build
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           cache-bin: "false"
 
-      - name: Install libclang for libbzip3-sys bindgen
-        run: sudo apt-get update -qq -o Acquire::Languages=none && sudo apt-get install -y -qq --no-install-recommends libclang-dev
-
-      - name: Check Rust formatting
-        run: cargo fmt --all -- --check
+      - name: Ensure libclang is available for libbzip3-sys bindgen
+        run: |
+          if ! ldconfig -p | grep -E '^[[:space:]]*libclang(-[0-9]+)?\.so(\.[0-9]+)*[[:space:]]' >/dev/null; then
+            sudo apt-get update -qq -o Acquire::Languages=none
+            sudo apt-get install -y -qq --no-install-recommends libclang-dev
+          fi
 
       - name: Clippy lint all targets
         run: cargo clippy --locked --all-targets -- -D warnings
@@ -45,14 +56,11 @@ jobs:
       - name: Run unit and integration tests
         run: cargo test --locked
 
-      - name: Validate Linux tuning script
-        run: |
-          bash -n scripts/tune-linux.sh
-          shellcheck scripts/tune-linux.sh
-
   macos-check:
     runs-on: macos-15
+    timeout-minutes: 20
     env:
+      CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -99,7 +107,9 @@ jobs:
 
   windows-check:
     runs-on: windows-2025
+    timeout-minutes: 20
     env:
+      CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -149,7 +159,7 @@ jobs:
             exit 1
           }
           if (-not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
-            Install-Module -Name PSScriptAnalyzer -Force -Scope CurrentUser -Repository PSGallery
+            Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.24.0 -Force -Scope CurrentUser -Repository PSGallery
           }
           $findings = Invoke-ScriptAnalyzer -Path $resolved -Severity Error
           if ($findings) {

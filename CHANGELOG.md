@@ -2,6 +2,16 @@
 
 All notable changes to `crushgrid` (formerly `squiz-archive`) follow Semantic Versioning (`MAJOR.MINOR.PATCH`).
 
+## [1.2.7] - 2026-12-28
+
+### Changed
+- **Single-Provider GitHub Actions CI & Speed Optimization:** Removed duplicate `.circleci/config.yml`, added `CARGO_INCREMENTAL=0`, conditional `libclang-dev` install, and explicit job `timeout-minutes` across `.github/workflows/{ci,security}.yml`.
+- **Repository Root Cleanup:** Consolidated `deny.toml` and `renovate.json` into `.github/`, removed unused root files (`flake.nix`, `cluster.conf.example`), synced `packaging/{homebrew,scoop,aur}` templates, and pruned stale `.gitattributes`/`.dockerignore` entries.
+- **Modular Agent Skills:** Split Agent Skills into 2 self-contained `agentskills.io` modules (`crushgrid` and `crushgrid-cluster`) with live CLI/enum contract tests.
+
+### Fixed
+- Resolved Rust 1.98+ `clippy::collapsible_if` lints in `src/tests.rs` using Rust 2024 let-chains.
+
 ## [1.2.6] - 2026-12-11
 
 ### Added
