@@ -8199,7 +8199,7 @@ impl MultiFileUnpacker {
                     };
                     p.backup_cstr
                         .as_ref()
-                        .map(&fmt)
+                        .map(fmt)
                         .into_iter()
                         .chain(p.extra_src_link.as_ref().map(|(c, _)| fmt(c)))
                 })
